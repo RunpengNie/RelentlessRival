@@ -5,14 +5,14 @@
 - [调研：玩家体验、两份参考脚本和补丁变化](docs/research.md)
 - [设计：决策优先级、扩展方法与对局验收](docs/design.md)
 
-`master` 保留调研与设计基线，`develop` 包含待实测的实现。参考 AI 只在本地分析，不是运行依赖，也不随仓库分发。目标补丁为 [188329](https://www.ageofempires.com/news/age-of-empires-ii-definitive-edition-update-188329/)。**尚无客户端实测胜率。**
+`master` 保留调研与设计基线，`develop` 包含待实测的实现。参考 AI 统一放在本地 `references/` 目录，不是运行依赖，也不随仓库分发。目标补丁为 [188329](https://www.ageofempires.com/news/age-of-empires-ii-definitive-edition-update-188329/)。**尚无客户端实测胜率。**
 
 ## 在游戏本上安装
 
 无需 VS Code、Python、其他 AI 或修改游戏安装目录。
 
 1. 退出游戏。在资源管理器打开 `%USERPROFILE%\Games\Age of Empires 2 DE`，进入自己游戏档案的数字目录，再进入 `mods\local`。
-2. 把仓库中的 [RelentlessRival 文件夹](RelentlessRival/) 复制到这里；使用压缩包时，解压到 `mods\local\RelentlessRival`。确认这一层直接包含 `info.json` 和 `resources`，不要多套一层。若已存在同名模组，先备份。
+2. 把仓库中的 [RelentlessRival 文件夹](RelentlessRival/) 复制到这里；也可以将项目根目录的本地安装包 `RelentlessRival.zip` 解压到 `mods\local\RelentlessRival`。确认这一层直接包含 `info.json` 和 `resources`，不要多套一层。若已存在同名模组，先备份。
 3. 启动游戏，在模组管理器启用本地模组，必要时重启。单人遭遇战的电脑玩家下拉框应出现 `RelentlessRival`。空的 `.ai` 文件是正常入口，不能只复制 `.per`。
 
 ## 先试两局
