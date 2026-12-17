@@ -1,0 +1,90 @@
+; Map type is a hint. A missing TC is handled separately, including on water.
+(defconst rr-paradise-island 40)
+(defconst rr-pilgrims 41)
+(defconst rr-shipwreck 46)
+(defconst rr-team-glaciers 47)
+(defconst rr-michi 154)
+(defconst rr-aquarena 202)
+
+(defrule
+    (true)
+=>
+    (set-goal gl-role rr-solo)
+    (set-goal gl-closed 0)
+    (set-goal gl-water rr-land)
+    (set-goal gl-prefer-stable 0)
+    (disable-self)
+)
+
+#load-if-defined UP-ALLY-IN-GAME
+(defrule
+    (true)
+=>
+    (set-goal gl-role rr-flank)
+    (disable-self)
+)
+#load-if-defined UP-POCKET-POSITION
+(defrule
+    (true)
+=>
+    (set-goal gl-role rr-pocket)
+    (disable-self)
+)
+#end-if
+#end-if
+
+(defrule
+    (or (map-type arena) (or (map-type fortress) (or (map-type hideout)
+        (or (map-type black-forest) (or (map-type amazon-tunnel)
+        (or (map-type rr-michi) (or (map-type ring-fortress) (map-type rr-aquarena))))))))
+=>
+    (set-goal gl-closed 1)
+    (disable-self)
+)
+
+(defrule
+    (or (map-type coastal) (or (map-type continental) (or (map-type rivers)
+        (or (map-type highland) (or (map-type crater-lake) (or (map-type four-lakes)
+        (or (map-type golden-swamp) (or (map-type nomad) (map-type rr-aquarena)))))))))
+=>
+    (set-goal gl-water rr-hybrid)
+    (disable-self)
+)
+
+(defrule
+    (or (map-type archipelago) (or (map-type islands) (or (map-type team-islands)
+        (or (map-type migration) (or (map-type water-nomad) (or (map-type pacific-islands)
+        (or (map-type rr-paradise-island) (or (map-type rr-pilgrims)
+        (or (map-type rr-shipwreck) (map-type rr-team-glaciers))))))))))
+=>
+    (set-goal gl-water rr-sea)
+    (disable-self)
+)
+
+(defrule
+    (or (map-type baltic) (or (map-type mediterranean) (or (map-type bog-islands)
+        (or (map-type volcanic-island) (or (map-type northern-isles)
+        (or (map-type shoals) (map-type graupel)))))))
+=>
+    (set-goal gl-water rr-sea)
+    (disable-self)
+)
+
+(defrule
+    (or (goal gl-role rr-pocket)
+        (or (civ-selected spanish) (civ-selected bulgarians)))
+=>
+    (set-goal gl-prefer-stable 1)
+    (disable-self)
+)
+
+(defrule
+    (or (goal gl-role rr-solo) (up-players-in-game ally == 2))
+    (or (civ-selected frankish) (or (civ-selected hun) (or (civ-selected persian)
+        (or (civ-selected lithuanians) (or (civ-selected magyar) (or (civ-selected berbers)
+        (or (civ-selected burgundians) (or (civ-selected indian)
+        (or (civ-selected georgians) (civ-selected poles))))))))))
+=>
+    (set-goal gl-prefer-stable 1)
+    (disable-self)
+)

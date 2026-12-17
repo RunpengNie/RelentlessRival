@@ -1,0 +1,115 @@
+; Counter production comes before the main unit so it can use a busy range.
+(defrule
+    (goal gl-army-budget 1)
+    (or (goal gl-vs-horses 1) (and (goal gl-alert 1) (unit-type-count spearman-line < 2)))
+    (unit-type-count-total spearman-line g:< gl-counter-limit)
+    (can-train spearman-line)
+=>
+    (train spearman-line)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (goal gl-vs-ranged 1)
+    (unit-type-count-total skirmisher-line g:< gl-counter-limit)
+    (can-train skirmisher-line)
+=>
+    (train skirmisher-line)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (goal gl-vs-horses 1)
+    (unit-type-count-total monk < 3)
+    (can-train monk)
+=>
+    (train monk)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (current-age == imperial-age)
+    (unit-type-count-total trebuchet-set < 4)
+    (can-train trebuchet)
+=>
+    (train trebuchet)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (current-age == imperial-age)
+    (unit-type-count-total rr-traction-treb < 4)
+    (can-train rr-traction-treb)
+=>
+    (train rr-traction-treb)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (or (goal gl-fortified 1) (soldier-count >= 14))
+    (unit-type-count-total battering-ram-line < 3)
+    (can-train battering-ram-line)
+=>
+    (train battering-ram-line)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (or (goal gl-fortified 1) (soldier-count >= 14))
+    (unit-type-count-total armored-elephant-line < 3)
+    (can-train armored-elephant-line)
+=>
+    (train armored-elephant-line)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (or (goal gl-vs-ranged 1) (enemy-buildings-in-town))
+    (unit-type-count-total mangonel-line < 3)
+    (can-train mangonel-line)
+=>
+    (train mangonel-line)
+)
+
+; A finite Feudal commitment leaves enough resources for the Castle transition.
+(defrule
+    (goal gl-army-budget 1)
+    (or (current-age >= castle-age) (or (goal gl-alert 1) (soldier-count < 10)))
+    (or (not (goal gl-water rr-sea)) (or (goal gl-alert 1) (soldier-count < 18)))
+    (up-can-train 0 g: gl-main)
+=>
+    (up-train 0 g: gl-main)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (current-age >= castle-age)
+    (gold-amount < 55)
+    (food-amount >= 180)
+    (unit-type-count-total scout-cavalry-line < 24)
+    (can-train scout-cavalry-line)
+=>
+    (train scout-cavalry-line)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (current-age >= castle-age)
+    (gold-amount < 50)
+    (food-amount >= 120)
+    (unit-type-count-total skirmisher-line < 30)
+    (can-train skirmisher-line)
+=>
+    (train skirmisher-line)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (current-age >= castle-age)
+    (gold-amount < 50)
+    (food-amount >= 120)
+    (unit-type-count-total spearman-line < 30)
+    (can-train spearman-line)
+=>
+    (train spearman-line)
+)

@@ -1,0 +1,173 @@
+(defrule
+    (goal gl-alert 1)
+    (up-players-in-game ally >= 2)
+    (building-type-count town-center > 0)
+    (up-timer-status tm-flare != timer-running)
+=>
+    (up-get-point position-self gl-support-x)
+    (up-send-flare gl-support-x)
+    (enable-timer tm-flare 100)
+)
+
+(defrule
+    (goal gl-message rr-push)
+    (timer-triggered tm-call)
+=>
+    (set-goal gl-message 0)
+    (disable-timer tm-call)
+)
+
+(defrule
+    (timer-triggered tm-request)
+=>
+    (set-goal gl-requester 0)
+    (disable-timer tm-request)
+)
+
+(defrule
+    (timer-triggered tm-join)
+=>
+    (set-goal gl-join 0)
+    (set-goal gl-ally-target 0)
+    (disable-timer tm-join)
+)
+
+(defrule
+    (up-timer-status tm-support != timer-running)
+    (goal gl-requester 0)
+    (up-allied-goal any-ally gl-message == rr-help)
+=>
+    (up-get-player-fact this-any-ally rr-fact-player 0 gl-requester)
+    (enable-timer tm-request 30)
+)
+
+(defrule
+    (taunt-detected any-ally 48)
+=>
+    (up-get-player-fact this-any-ally rr-fact-player 0 gl-requester)
+    (acknowledge-taunt this-any-ally 48)
+    (enable-timer tm-request 30)
+)
+
+; Prefer the requesting ally's TC to a nearby outlying building.
+(defrule
+    (goal gl-alert 0)
+    (up-timer-status tm-request == timer-running)
+    (up-timer-status tm-support != timer-running)
+    (up-timer-status tm-escort-check != timer-running)
+    (up-compare-goal gl-requester >= 1)
+    (up-compare-goal gl-requester <= 8)
+    (soldier-count >= 4)
+=>
+    (up-modify-sn sn-focus-player-number g:= gl-requester)
+    (set-goal gl-escort 1)
+    (enable-timer tm-escort-check 4)
+)
+
+(defrule
+    (goal gl-escort 1)
+    (player-in-game focus-player)
+    (players-stance focus-player ally)
+    (players-building-count focus-player > 0)
+=>
+    (up-full-reset-search)
+    (up-get-point rr-position-focus gl-support-x)
+    (up-find-remote c: town-center c: 1)
+    (up-get-search-state gl-local-count)
+    (set-goal gl-escort 2)
+)
+
+(defrule
+    (goal gl-escort 2)
+    (up-compare-goal gl-remote-count > 0)
+=>
+    (up-set-target-object search-remote c: 0)
+    (up-get-point position-object gl-support-x)
+)
+
+(defrule
+    (goal gl-escort 2)
+    (up-compare-goal gl-support-x >= 0)
+    (up-compare-goal gl-support-y >= 0)
+=>
+    (up-full-reset-search)
+    (up-find-local c: cavalry-class c: 4)
+    (up-find-local c: scout-cavalry-line c: 3)
+    (up-find-local c: archery-class c: 4)
+    (up-find-local c: infantry-class c: 3)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-remove-objects search-local object-data-index >= 12)
+    (up-get-search-state gl-local-count)
+    (set-goal gl-escort 3)
+)
+
+(defrule
+    (goal gl-escort 3)
+    (up-compare-goal gl-local-count > 0)
+=>
+    (up-target-point gl-support-x rr-attack-move -1 -1)
+    (up-log-data 0 "RR:P%d:SUPPORT" g: gl-seat)
+    (set-goal gl-requester 0)
+    (set-goal gl-regroup-at 0)
+    (disable-timer tm-request)
+    (enable-timer tm-support 45)
+)
+
+(defrule
+    (up-compare-goal gl-escort > 0)
+=>
+    (up-full-reset-search)
+    (set-goal gl-escort 0)
+)
+
+(defrule
+    (goal gl-join 0)
+    (up-timer-status tm-attack != timer-running)
+    (up-allied-goal any-ally gl-message == rr-push)
+=>
+    (up-get-player-fact this-any-ally rr-fact-ally-sn sn-target-player-number gl-ally-target)
+    (set-goal gl-join 1)
+    (enable-timer tm-join 20)
+)
+
+(defrule
+    (taunt-detected any-ally 31)
+=>
+    (acknowledge-taunt this-any-ally 31)
+    (set-goal gl-join 1)
+    (enable-timer tm-join 30)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (or (unit-type-count trade-cart >= 3) (unit-type-count trade-cog >= 3))
+    (can-research ri-caravan)
+=>
+    (research ri-caravan)
+)
+
+(defrule
+    (up-players-in-game ally >= 2)
+    (goal gl-army-budget 1)
+    (goal gl-alert 0)
+    (not (goal gl-water rr-sea))
+    (players-building-type-count any-ally market > 0)
+    (unit-type-count villager >= 62)
+    (unit-type-count-total trade-cart < 18)
+    (wood-amount >= 160)
+    (can-train trade-cart)
+=>
+    (train trade-cart)
+)
+
+(defrule
+    (up-players-in-game ally >= 2)
+    (goal gl-army-budget 1)
+    (goal gl-water rr-sea)
+    (players-building-type-count any-ally dock > 0)
+    (unit-type-count villager >= 55)
+    (unit-type-count-total trade-cog < 10)
+    (up-can-train 0 c: trade-cog)
+=>
+    (up-train 0 c: trade-cog)
+)

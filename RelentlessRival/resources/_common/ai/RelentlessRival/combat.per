@@ -1,0 +1,173 @@
+(defrule
+    (goal gl-fortified 1)
+    (up-timer-status tm-siege-wait == timer-disabled)
+    (soldier-count g:>= gl-wave)
+=>
+    (set-strategic-number sn-wall-targeting-mode 1)
+    (enable-timer tm-siege-wait 80)
+)
+
+(defrule
+    (goal gl-fortified 0)
+    (up-timer-status tm-siege-wait != timer-disabled)
+=>
+    (set-strategic-number sn-wall-targeting-mode 0)
+    (disable-timer tm-siege-wait)
+)
+
+(defrule
+    (up-compare-goal gl-regroup-at > 0)
+    (soldier-count g:<= gl-regroup-at)
+=>
+    (up-reset-attack-now)
+    (up-retreat-now)
+    (set-goal gl-regroup-at 0)
+    (set-goal gl-message 0)
+    (enable-timer tm-attack 28)
+)
+
+; Do not restart a timed-out siege wait just because the wall is still visible.
+(defrule
+    (current-age >= feudal-age)
+    (goal gl-alert 0)
+    (up-timer-status tm-attack != timer-running)
+    (up-timer-status tm-support != timer-running)
+    (strategic-number sn-number-attack-groups == 0)
+    (or (soldier-count g:>= gl-wave)
+        (and (goal gl-join 1) (soldier-count >= 4)))
+    (or (goal gl-fortified 0) (or (goal gl-siege-ready 1) (timer-triggered tm-siege-wait)))
+    (or (players-building-count any-enemy > 0) (game-time >= 1000))
+=>
+    (set-goal gl-launch 1)
+    (up-find-player enemy find-closest gl-target)
+    (set-strategic-number sn-target-player-number 0)
+)
+
+(defrule
+    (goal gl-launch 1)
+    (goal gl-join 1)
+    (up-compare-goal gl-ally-target >= 1)
+    (up-compare-goal gl-ally-target <= 8)
+=>
+    (up-modify-sn sn-focus-player-number g:= gl-ally-target)
+)
+
+(defrule
+    (goal gl-launch 1)
+    (goal gl-join 1)
+    (up-compare-goal gl-ally-target >= 1)
+    (up-compare-goal gl-ally-target <= 8)
+    (player-in-game focus-player)
+    (players-stance focus-player enemy)
+=>
+    (up-modify-goal gl-target g:= gl-ally-target)
+)
+
+(defrule
+    (goal gl-launch 1)
+    (up-compare-goal gl-target >= 1)
+    (up-compare-goal gl-target <= 8)
+=>
+    (up-modify-sn sn-target-player-number g:= gl-target)
+)
+
+(defrule
+    (goal gl-launch 1)
+    (goal gl-join 0)
+    (up-players-in-game ally >= 2)
+=>
+    (set-goal gl-message rr-push)
+    (enable-timer tm-call 20)
+)
+
+(defrule
+    (goal gl-launch 1)
+=>
+    (up-get-fact rr-fact-soldiers 0 gl-regroup-at)
+    (up-modify-goal gl-regroup-at c:z/ 2)
+    (attack-now)
+    (up-log-data 0 "RR:P%d:ATTACK" g: gl-seat)
+    (enable-timer tm-attack 40)
+    (set-goal gl-launch 0)
+    (set-goal gl-join 0)
+    (set-goal gl-ally-target 0)
+    (disable-timer tm-join)
+)
+
+; Sample one archer group. Leave melee orders and out-of-range units alone.
+(defrule
+    (up-timer-status tm-volley != timer-running)
+    (up-timer-status tm-support != timer-running)
+    (up-compare-goal gl-regroup-at > 0)
+    (goal gl-alert 0)
+    (not (enemy-buildings-in-town))
+    (strategic-number sn-target-player-number > 0)
+    (player-in-game target-player)
+    (players-stance target-player enemy)
+    (unit-type-count archer-line >= 3)
+=>
+    (up-modify-sn sn-focus-player-number s:= sn-target-player-number)
+    (up-full-reset-search)
+    (up-find-local c: archer-line c: 6)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-get-search-state gl-local-count)
+    (set-goal gl-volley 1)
+    (enable-timer tm-volley 3)
+)
+
+(defrule
+    (goal gl-volley 1)
+    (up-compare-goal gl-local-count > 0)
+=>
+    (up-set-target-object search-local c: 0)
+    (up-get-object-data object-data-range gl-range)
+    (up-get-point position-object gl-volley-x)
+    (up-set-target-point gl-volley-x)
+    (up-filter-distance c: -1 g: gl-range)
+    (up-find-remote c: monk c: 2)
+    (up-find-remote c: archery-class c: 5)
+    (up-find-remote c: infantry-class c: 5)
+    (up-find-remote c: villager-class c: 4)
+    (up-remove-objects search-remote object-data-garrisoned > 0)
+    (up-clean-search search-remote object-data-hitpoints search-order-asc)
+    (up-get-search-state gl-local-count)
+)
+
+(defrule
+    (goal gl-volley 1)
+    (up-compare-goal gl-remote-count > 0)
+=>
+    (up-set-target-object search-remote c: 0)
+    (up-get-point position-object gl-volley-x)
+    (up-set-target-point gl-volley-x)
+    (up-remove-objects search-local object-data-distance g:> gl-range)
+    (set-goal gl-volley 2)
+)
+
+(defrule
+    (goal gl-volley 2)
+    (up-object-data object-data-hitpoints <= 6)
+=>
+    (up-remove-objects search-local object-data-index >= 2)
+)
+
+(defrule
+    (goal gl-volley 2)
+=>
+    (up-get-search-state gl-local-count)
+)
+
+(defrule
+    (goal gl-volley 2)
+    (up-compare-goal gl-local-count > 0)
+=>
+    (up-set-target-object search-remote c: 0)
+    (up-target-objects 1 action-default -1 -1)
+)
+
+(defrule
+    (up-compare-goal gl-volley > 0)
+=>
+    (up-full-reset-search)
+    (set-goal gl-volley 0)
+)

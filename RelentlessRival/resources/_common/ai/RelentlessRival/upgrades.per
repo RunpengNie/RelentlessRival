@@ -1,0 +1,315 @@
+(defrule
+    (goal gl-army-budget 1)
+    (can-research ri-double-bit-axe)
+=>
+    (research ri-double-bit-axe)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (or (goal gl-main archer-line) (unit-type-count archer-line >= 5))
+    (can-research ri-crossbow)
+=>
+    (research ri-crossbow)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (or (unit-type-count archery-class >= 3) (warboat-count >= 3))
+    (can-research ri-fletching)
+=>
+    (research ri-fletching)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (or (unit-type-count archery-class >= 3) (warboat-count >= 3))
+    (can-research ri-bodkin-arrow)
+=>
+    (research ri-bodkin-arrow)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (or (unit-type-count archery-class >= 3) (warboat-count >= 3))
+    (can-research ri-bracer)
+=>
+    (research ri-bracer)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (unit-type-count archer-line >= 5)
+    (can-research ri-arbalest)
+=>
+    (research ri-arbalest)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (unit-type-count knight-line >= 3)
+    (can-research ri-cavalier)
+=>
+    (research ri-cavalier)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (unit-type-count camel-line >= 3)
+    (can-research ri-heavy-camel)
+=>
+    (research ri-heavy-camel)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (unit-type-count spearman-line >= 3)
+    (can-research ri-pikeman)
+=>
+    (research ri-pikeman)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (unit-type-count spearman-line >= 4)
+    (can-research ri-halberdier)
+=>
+    (research ri-halberdier)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (unit-type-count skirmisher-line >= 3)
+    (can-research ri-elite-skirmisher)
+=>
+    (research ri-elite-skirmisher)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (can-research ri-bow-saw)
+=>
+    (research ri-bow-saw)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (unit-type-count villager >= 23)
+    (can-research ri-horse-collar)
+=>
+    (research ri-horse-collar)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (unit-type-count villager >= 36)
+    (can-research ri-gold-mining)
+=>
+    (research ri-gold-mining)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (unit-type-count villager >= 44)
+    (can-research ri-heavy-plow)
+=>
+    (research ri-heavy-plow)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (can-research ri-conscription)
+=>
+    (research ri-conscription)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (or (unit-type-count cavalry-class >= 3) (unit-type-count scout-cavalry-line >= 3))
+    (can-research ri-scale-barding)
+=>
+    (research ri-scale-barding)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (unit-type-count cavalry-class >= 3)
+    (can-research ri-chain-barding)
+=>
+    (research ri-chain-barding)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (unit-type-count cavalry-class >= 3)
+    (can-research ri-plate-barding)
+=>
+    (research ri-plate-barding)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (unit-type-count cavalry-class >= 3)
+    (can-research ri-bloodlines)
+=>
+    (research ri-bloodlines)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (unit-type-count cavalry-class >= 3)
+    (can-research ri-husbandry)
+=>
+    (research ri-husbandry)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (unit-type-count archery-class >= 6)
+    (can-research ri-padded-archer-armor)
+=>
+    (research ri-padded-archer-armor)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (unit-type-count archery-class >= 6)
+    (can-research ri-leather-archer-armor)
+=>
+    (research ri-leather-archer-armor)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (unit-type-count archery-class >= 6)
+    (can-research ri-ring-archer-armor)
+=>
+    (research ri-ring-archer-armor)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (or (unit-type-count archery-class >= 8) (warboat-count >= 6))
+    (can-research ri-ballistics)
+=>
+    (research ri-ballistics)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (unit-type-count archer-line >= 10)
+    (can-research ri-thumb-ring)
+=>
+    (research ri-thumb-ring)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (unit-type-count infantry-class >= 5)
+    (can-research ri-scale-mail)
+=>
+    (research ri-scale-mail)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (unit-type-count infantry-class >= 5)
+    (can-research ri-chain-mail)
+=>
+    (research ri-chain-mail)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (unit-type-count infantry-class >= 5)
+    (can-research ri-plate-mail)
+=>
+    (research ri-plate-mail)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (or (unit-type-count cavalry-class >= 4) (unit-type-count infantry-class >= 5))
+    (can-research ri-forging)
+=>
+    (research ri-forging)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (or (unit-type-count cavalry-class >= 4) (unit-type-count infantry-class >= 5))
+    (can-research ri-iron-casting)
+=>
+    (research ri-iron-casting)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (or (unit-type-count cavalry-class >= 4) (unit-type-count infantry-class >= 5))
+    (can-research ri-blast-furnace)
+=>
+    (research ri-blast-furnace)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (unit-type-count scout-cavalry-line >= 3)
+    (can-research ri-light-cavalry)
+=>
+    (research ri-light-cavalry)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (unit-type-count scout-cavalry-line >= 4)
+    (can-research ri-hussar)
+=>
+    (research ri-hussar)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (unit-type-count knight-line >= 8)
+    (can-research ri-paladin)
+=>
+    (research ri-paladin)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (goal gl-siege-ready 1)
+    (can-research ri-capped-ram)
+=>
+    (research ri-capped-ram)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (goal gl-siege-ready 1)
+    (can-research ri-siege-ram)
+=>
+    (research ri-siege-ram)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (unit-type-count armored-elephant-line > 0)
+    (can-research ri-siege-elephant)
+=>
+    (research ri-siege-elephant)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (can-research ri-chemistry)
+=>
+    (research ri-chemistry)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (goal gl-siege-ready 1)
+    (can-research ri-siege-engineers)
+=>
+    (research ri-siege-engineers)
+)

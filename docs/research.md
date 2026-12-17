@@ -13,6 +13,7 @@
 | [玩家实战与脚本对照，2026-11](https://github.com/daominah/age_of_empires_ror_hd/blob/f028311cfb299df4f7d217adb7789215b4150ab5/data2_daominah/aoe2de_ai/how_ai_scripts_work.md) | 测试者遇到 Immortal 绕墙、Rehoboam 看到围墙后转为长时间防守，以及近战跟随远程反复移动。与前面部分玩家的好评并不矛盾：完整围墙、零星墙段、是否已有攻城单位需要分开测。 | 同种子分别测试缺口、全围、前置建筑；不让远程小队的走位支配整支军队。 |
 | [对官方 Extreme 的复盘](https://www.reddit.com/r/aoe2/comments/1bql3mx/i_just_beat_extreme_ai_for_the_first_time_have_i/) · [连续送兵的反馈](https://www.reddit.com/r/aoe2/comments/17c7s4m/aoe2_extreme_ai/) · [中文竞技场讨论](https://www.zhihu.com/question/2050245645844459727) | 早期骚扰、前置塔和成片城堡容易吸走注意力，放任发展却会面对很强的经济。中文讨论还涉及不同难度，不宜混用战绩。 | 同时压两处资源点、前置后撤走、卡住出口；检查经济恢复、增援成队与攻城转型。 |
 | [队友 AI 的表现](https://www.reddit.com/r/aoe2/comments/12cuv0o/how_does_the_ally_ai_works/) · [单挑与组队的差别](https://www.reddit.com/r/aoe2/comments/1c3p9gd/rookie_question_i_beat_the_ai_in_1_vs_2_but_i_get/) | 人类队友抱怨边家被打时中家仍在发展；另一些人认为 AI 队的贸易和后期协同很强。会不会用聊天指令也影响体验。 | 分开测人机混队和纯 AI 队。检查求援响应、真正抵达的援兵、协同目标和贸易，不用一句聊天回复代替援助。 |
+| [Gequi 的 Steam AI 测试记录](https://steamcommunity.com/sharedfiles/filedetails/?id=3491589853) | 作者把会用运输船把陆军送到敌方岛屿作为水图能力的重要区别，指出补丁更换可能破坏旧 AI。 | 观察实际登陆与接战，升级后重跑同一地图，不靠造船数量判定。 |
 
 ## 直接核对指定样本
 
@@ -35,7 +36,7 @@
 - 第 17281、17365、17642 行附近分别控制等待齐射的上限、残血目标和预期过量伤害。第 8611 行附近考虑大队局跳过部分计算。适合先实现有数量限制的局部选敌，再用录像判断是否值得做逐单位伤害预测。
 - 第 76680 行附近把目击多段墙或门记为持久状态。看到墙不等于没有通路；我们的设计应提高攻城优先级，并给等待设上限。
 
-[社区 AI 档案：Immortal](https://aoeaidatabase.pythonanywhere.com/ai?name=Immortal) 与 [Rehoboam](https://aoeaidatabase.pythonanywhere.com/ai?name=Rehoboam) 适合挑对照组，不足以证明当前版本的 Elo。
+[社区 AI 档案：Immortal](https://aoeaidatabase.pythonanywhere.com/ai?name=Immortal) 与 [Rehoboam](https://aoeaidatabase.pythonanywhere.com/ai?name=Rehoboam) 适合挑对照组，不足以证明当前版本的 Elo。[数据库作者解释](https://forums.ageofempires.com/t/guide-how-to-get-more-ai-options/266583)区分了上传者估算与玩家投票，建议以 Extreme 测试自定义 AI。
 
 ## 当前补丁改变了什么
 
