@@ -1,3 +1,7 @@
 /DE_VERSION Immortal v0.10f/
 /Rehoboam 1.80k/
+/reviews/
+/rr-*.txt
+*.aoe2record
+*.log
 __pycache__/

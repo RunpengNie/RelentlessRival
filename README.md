@@ -22,32 +22,37 @@
 - **阿拉伯 1v1**：把[第一个玩家槽也切换为 AI](https://steamcommunity.com/app/813780/discussions/0/1639802081896421949/)，选择 RelentlessRival，对手选官方 AI（不是 HD/CD）。手动点开始后，无需操作单位。观察出村、升时代、首轮压力和受挫后的重整。
 - **竞技场 3v3**：同队安排一位 RelentlessRival 边家和一位中家，检查破墙、支援与贸易。人类队友可以发 `48` 请求支援，或 `31` 请求出击；本土告急和正在支援时不会立刻转向。出兵不代表已抵达。
 
-若弹出脚本错误，优先记录原始错误、文件名、行号与游戏构建号。录像可从「单人 → 载入游戏 → 打开存档文件夹」找到，扩展名为 `.aoe2record`。
+若弹出脚本错误，优先记录原始错误、文件名、行号与游戏构建号。
 
-## 自动化的边界
+## 每局复盘：录像看结果，日志看决策
 
-**没有自动启动客户端、连开多局或判定胜负的程序。** 以下检查都能在开发机完成，游戏本只需安装模组并手动开局。
+**手动开局，不需要自动对战工具。** 建议先连打两局，确认游戏本上的录像与日志设置正常，再批量跑图。
 
-### 可选：实机开局后的自动检查
+1. **每局检查「记录游戏 / Record Game」已勾选。** 遭遇战大厅的[记录选项](https://forums.ageofempires.com/t/how-to-find-recordings-aoe2-de/111546)由玩家控制，AI 无法强制启用。正常结束后打开「单人 → 载入游戏 → 录像」，核对新增的 `.aoe2record`，通过「打开存档文件夹」备份。参见[官方录像说明](https://support.ageofempires.com/hc/en-us/articles/9897722830100-Age-II-DE-Replays-on-PC)。保留对应的游戏构建号、地图/种子和结果；补丁升级可能影响旧录像播放。
+2. **Steam 版在首次启动前设置日志。** 在游戏属性的启动选项中追加 `LOGSYSTEMS=AIScript VERBOSELOGGING CONSTANTLOGGING`，区分大小写，保留已有选项。前两项启用 AI 日志，第三项让客户端持续写入，不必每局退出游戏。详细日志可能较大，不再需要时移除这三项。参见 [AIRef](https://airef.github.io/commands/commands-details.html#up-log-data)。
+3. **每局确认有 `RR:P数字:START`。** 通常在 `%USERPROFILE%\Games\Age of Empires 2 DE\logs` 的本次客户端日志中。每位 RelentlessRival 会在开局、升时代、警报、重整、出击、求援和支援时记录事件，并在开局约 2 秒和此后每 60 个游戏秒记录经济与兵力。`SEC` 对应游戏时钟，不是现实时间。若找不到标记，检查是否加载了新模组及启动选项，先保留录像；关掉日志、脚本加载失败或客户端异常退出时，不能保证有完整记录。
 
-Steam 版可在游戏属性的启动选项中临时追加 `LOGSYSTEMS=AIScript VERBOSELOGGING`（区分大小写，保留原有选项）。只打一局普通陆图并退出客户端，在 `%USERPROFILE%\Games\Age of Empires 2 DE\logs` 查找 `RR:P` 标记。参考 [AIRef 日志说明](https://airef.github.io/commands/commands-details.html#up-log-data)。详细日志可能很大，测试后移除这两项。
+### 连续多局导出
 
-只取这一局的 `RR:P数字:事件` 标记，按原顺序保存为 UTF-8 文本，不需要分享完整日志。可在日志目录用 Windows PowerShell 提取（将文件名改为实际日志名）：
+游戏日志可能混有其他信息。无需分享完整日志。在游戏本的日志目录打开 PowerShell，将 `game.log` 换成本次实际日志名。每个客户端日志单独提取，**不要只摘事件而丢掉数字字段**：
 
 ```powershell
-(Select-String -LiteralPath '.\game.log' -Pattern 'RR:P[1-8]:[A-Z]+' -AllMatches).Matches.Value | Set-Content -Encoding UTF8 .\rr-events.txt
+$rr = Select-String -LiteralPath '.\game.log' -Pattern '\bRR:(?:P[1-8]:[A-Z]+|[A-Z]+=-?\d+)\b' -AllMatches
+if (-not $rr) { throw 'No RelentlessRival markers found' }
+$rr.Matches.Value | Set-Content -Encoding UTF8 ("rr-{0:yyyyMMdd-HHmmss}.txt" -f (Get-Date))
 ```
 
-将文本带回开发机，在仓库根目录执行：
+把生成的文本带回开发机，替换下面的示例文件名和输出目录。在仓库根目录执行一次：
 
 ```sh
-python3 tests/check_match.py rr-events.txt
-python3 tests/check_match.py rr-events.txt --players 2
+python3 tests/check_match.py rr-20261216-190000.txt --export reviews/session-01
 ```
 
-两条命令分别用于 1 个、2 个 **RelentlessRival 槽位**，不是全场人数。检查器要求每个实例均有加载、已有城镇中心且达到 10 村、到达封建、到达城堡及下达进攻命令的证据。缺失、重复开局或槽位数不符时返回非零。帝王与支援命令另列。短局、海图、未开启日志都可能缺项；这不判定输赢、交战或成功登陆。检查器已用合成输入测试，真实客户端的日志输出仍待核实。
+`--export` 只做复盘整理，不判胜负。输出 `match-001.csv`、`match-002.csv` 等，按 `PLAYER` 区分同局多个 AI。未升城的短局也保留。每次用新目录，不覆盖旧结果。分局依据为开局标记、玩家槽和局内时钟，不是客户端提供的比赛 ID；若在首次采样前立即重开并换槽，须对照录像核实分界。字段详见[设计文档](docs/design.md#复盘记录)。日志导出已用合成输入验证，真实客户端输出仍待游戏本确认。
 
-### 离线回归
+## 离线测试是什么
+
+把一个局面交给实际 `.per` 规则，观察它发什么命令。例如，给城堡时代的 AI 16 名士兵和目击到的围墙，检查它是否先等攻城单位；再给它一辆冲车，或让游戏时钟走过等待上限，确认它会出发。只模拟规则需要的条件、计时器和状态，不模拟这些单位能否走到城下。
 
 在仓库根目录用 Python 3 标准库运行。场景测试只需第一条命令；矩阵检查另需下载 [AoE2TechTree 数据](https://raw.githubusercontent.com/SiegeEngineers/aoe2techtree/e56728e76b7d08301fba7b18d5f16bc8554c109a/data/data.json) 与 [AIRef 指令表](https://raw.githubusercontent.com/airef/airef.github.io/2ebcdc2cabd8a21a0abaee9f0c8960e3aa2492ac/js/commands.js)，作为只读输入传入：
 

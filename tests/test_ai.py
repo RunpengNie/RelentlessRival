@@ -1,12 +1,14 @@
 """Run the packaged rules against supplied facts, not a simulation of AoE2."""
 
 from functools import cache
+import csv
 import operator
 from pathlib import Path
 import re
+from tempfile import TemporaryDirectory
 import unittest
 
-from check_match import check
+from check_match import check, export_matches
 
 
 AI = Path(__file__).resolve().parents[1] / "RelentlessRival/resources/_common/ai"
@@ -140,8 +142,10 @@ class Snapshot:
                     value = self.value(arg) if source == "c" else self.state[arg]
                     self.state[key] = MATH[math](self.state.get(key, 0), value)
                 elif op == "up-get-fact":
-                    key = {1: "population-cap", 13: "soldier-count", 22: "player-number",
-                           25: "unit-type-count " + args[1]}[self.value(args[0])]
+                    key = {0: "game-time", 1: "population-cap", 5: "food-amount", 6: "wood-amount",
+                           7: "stone-amount", 8: "gold-amount", 13: "soldier-count", 16: "warboat-count",
+                           19: "current-age", 21: "civilization", 22: "player-number",
+                           25: "unit-type-count " + args[1], 28: "building-type-count " + args[1]}[self.value(args[0])]
                     self.state[args[2]] = self.facts.get(key, 0)
                 elif op == "up-log-data":
                     events.append(args[1].strip('"').replace("%d", str(self.state[args[3]])))
@@ -164,6 +168,39 @@ class Snapshot:
 
 
 class Decisions(unittest.TestCase):
+    def test_review_preserves_team_and_short_games_without_overwriting(self):
+        flank, pocket = Snapshot("flank"), Snapshot("pocket")
+        pocket.facts.update({"player-number": 3, "civilization": 2, "unit-type-count villager": 7,
+                             "gold-amount": 130, "soldier-count": 5})
+        lines = ["unrelated client text"] + flank.step() + pocket.step()
+        lines += flank.step(2) + pocket.step(2)
+        lines += pocket.step(10) + pocket.step(62)
+        restart = Snapshot()
+        restart.facts["player-number"] = 4
+        lines += restart.step() + Snapshot().step() + Snapshot().step()
+
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp) / "reviews"
+            self.assertEqual(export_matches(lines, out), 3)
+            with (out / "match-001.csv").open(encoding="utf-8-sig") as stream:
+                game = list(csv.DictReader(stream))
+            self.assertEqual({row["PLAYER"] for row in game}, {"1", "3"})
+            samples = [r for r in game if r["PLAYER"] == "3" and r["EVENT"] == "SNAPSHOT"]
+            self.assertEqual([r["SEC"] for r in samples], ["2", "62"])
+            self.assertEqual((samples[0]["VILS"], samples[0]["GOLD"], samples[0]["ARMY"]), ("7", "130", "5"))
+            with (out / "match-003.csv").open(encoding="utf-8-sig") as stream:
+                self.assertEqual([r["EVENT"] for r in csv.DictReader(stream)], ["START"])
+            with self.assertRaises(FileExistsError):
+                export_matches(lines, out)
+
+    def test_review_rejects_missing_boundaries_and_stripped_timestamps(self):
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp) / "reviews"
+            for lines in ([], ["RR:P1:START"], ["RR:P2:ATTACK", "RR:SEC=660"]):
+                with self.subTest(lines=lines), self.assertRaises(ValueError):
+                    export_matches(lines, out)
+            self.assertFalse(out.exists())
+
     def test_log_uses_reached_ages_and_never_combines_two_games(self):
         ai = Snapshot()
         ai.facts.update({"unit-type-count villager": 18, "can-research feudal-age": True})

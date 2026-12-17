@@ -76,36 +76,6 @@
     (train villager)
 )
 
-; Report observed milestones, not queued research or training orders.
-(defrule
-    (building-type-count town-center > 0)
-    (unit-type-count villager >= 10)
-=>
-    (up-log-data 0 "RR:P%d:ECO" g: gl-seat)
-    (disable-self)
-)
-
-(defrule
-    (current-age >= feudal-age)
-=>
-    (up-log-data 0 "RR:P%d:FEUDAL" g: gl-seat)
-    (disable-self)
-)
-
-(defrule
-    (current-age >= castle-age)
-=>
-    (up-log-data 0 "RR:P%d:CASTLE" g: gl-seat)
-    (disable-self)
-)
-
-(defrule
-    (current-age >= imperial-age)
-=>
-    (up-log-data 0 "RR:P%d:IMPERIAL" g: gl-seat)
-    (disable-self)
-)
-
 ; Reallocate on a slow clock, not on each script pass.
 (defrule
     (up-timer-status tm-economy != timer-running)

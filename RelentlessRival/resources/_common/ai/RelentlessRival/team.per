@@ -47,6 +47,9 @@
     (up-get-player-fact this-any-ally rr-fact-player 0 gl-requester)
     (acknowledge-taunt this-any-ally 48)
     (enable-timer tm-request 30)
+    (up-log-data 0 "RR:P%d:HELP" g: gl-seat)
+    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
+    (up-log-data 0 "RR:ALLY=%d" g: gl-requester)
 )
 
 ; Prefer the requesting ally's TC to a nearby outlying building.
@@ -107,6 +110,9 @@
 =>
     (up-target-point gl-support-x rr-attack-move -1 -1)
     (up-log-data 0 "RR:P%d:SUPPORT" g: gl-seat)
+    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
+    (up-log-data 0 "RR:ALLY=%d" g: gl-requester)
+    (up-log-data 0 "RR:GROUP=%d" g: gl-local-count)
     (set-goal gl-requester 0)
     (set-goal gl-regroup-at 0)
     (disable-timer tm-request)
@@ -136,6 +142,8 @@
     (acknowledge-taunt this-any-ally 31)
     (set-goal gl-join 1)
     (enable-timer tm-join 30)
+    (up-log-data 0 "RR:P%d:JOIN" g: gl-seat)
+    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
 )
 
 (defrule

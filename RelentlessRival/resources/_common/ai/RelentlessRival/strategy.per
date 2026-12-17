@@ -82,6 +82,8 @@
     (up-retreat-now)
     (set-strategic-number sn-camp-max-distance 15)
     (set-strategic-number sn-maximum-wood-drop-distance 12)
+    (up-log-data 0 "RR:P%d:DEFEND" g: gl-seat)
+    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
 )
 
 (defrule
@@ -92,6 +94,8 @@
     (set-goal gl-message 0)
     (set-strategic-number sn-maximum-wood-drop-distance -1)
     (disable-timer tm-danger)
+    (up-log-data 0 "RR:P%d:CLEAR" g: gl-seat)
+    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
 )
 
 ; Prefer an available mobile line, never reserve production for a missing one.

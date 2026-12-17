@@ -1,0 +1,91 @@
+; up-log-data takes one value. Each RR:P... record owns the fields that follow.
+(defrule
+    (true)
+=>
+    (up-get-fact rr-fact-seconds 0 gl-log-time)
+)
+
+(defrule
+    (true)
+=>
+    (up-log-data 0 "RR:P%d:START" g: gl-seat)
+    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
+    (up-get-fact rr-fact-civ 0 gl-log-value)
+    (up-log-data 0 "RR:CIV=%d" g: gl-log-value)
+    (up-get-fact rr-fact-cap 0 gl-log-value)
+    (up-log-data 0 "RR:CAP=%d" g: gl-log-value)
+    (up-log-data 0 "RR:ROLE=%d" g: gl-role)
+    (up-log-data 0 "RR:CLOSED=%d" g: gl-closed)
+    (up-log-data 0 "RR:WATER=%d" g: gl-water)
+    (enable-timer tm-review 2)
+    (disable-self)
+)
+
+; Sample the opening as well as long games. Never require a game-end callback.
+(defrule
+    (timer-triggered tm-review)
+=>
+    (up-log-data 0 "RR:P%d:SNAPSHOT" g: gl-seat)
+    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
+    (up-get-fact rr-fact-age 0 gl-log-value)
+    (up-log-data 0 "RR:AGE=%d" g: gl-log-value)
+    (up-get-fact rr-fact-units villager gl-log-value)
+    (up-log-data 0 "RR:VILS=%d" g: gl-log-value)
+    (up-get-fact rr-fact-buildings town-center gl-log-value)
+    (up-log-data 0 "RR:TCS=%d" g: gl-log-value)
+    (up-get-fact rr-fact-soldiers 0 gl-log-value)
+    (up-log-data 0 "RR:ARMY=%d" g: gl-log-value)
+    (up-get-fact rr-fact-warships 0 gl-log-value)
+    (up-log-data 0 "RR:WARSHIPS=%d" g: gl-log-value)
+    (up-get-fact rr-fact-units fishing-ship gl-log-value)
+    (up-log-data 0 "RR:FISHERS=%d" g: gl-log-value)
+    (up-get-fact rr-fact-units trade-cart gl-log-value)
+    (up-log-data 0 "RR:CARTS=%d" g: gl-log-value)
+    (up-get-fact rr-fact-food 0 gl-log-value)
+    (up-log-data 0 "RR:FOOD=%d" g: gl-log-value)
+    (up-get-fact rr-fact-wood 0 gl-log-value)
+    (up-log-data 0 "RR:WOOD=%d" g: gl-log-value)
+    (up-get-fact rr-fact-gold 0 gl-log-value)
+    (up-log-data 0 "RR:GOLD=%d" g: gl-log-value)
+    (up-get-fact rr-fact-stone 0 gl-log-value)
+    (up-log-data 0 "RR:STONE=%d" g: gl-log-value)
+    (up-log-data 0 "RR:WATER=%d" g: gl-water)
+    (up-log-data 0 "RR:ALERT=%d" g: gl-alert)
+    (up-log-data 0 "RR:SAVING=%d" g: gl-saving)
+    (up-log-data 0 "RR:SIEGE=%d" g: gl-siege-ready)
+    (enable-timer tm-review 60)
+)
+
+; Observed milestones, not queued research or training orders.
+(defrule
+    (building-type-count town-center > 0)
+    (unit-type-count villager >= 10)
+=>
+    (up-log-data 0 "RR:P%d:ECO" g: gl-seat)
+    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
+    (disable-self)
+)
+
+(defrule
+    (current-age >= feudal-age)
+=>
+    (up-log-data 0 "RR:P%d:FEUDAL" g: gl-seat)
+    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
+    (disable-self)
+)
+
+(defrule
+    (current-age >= castle-age)
+=>
+    (up-log-data 0 "RR:P%d:CASTLE" g: gl-seat)
+    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
+    (disable-self)
+)
+
+(defrule
+    (current-age >= imperial-age)
+=>
+    (up-log-data 0 "RR:P%d:IMPERIAL" g: gl-seat)
+    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
+    (disable-self)
+)
