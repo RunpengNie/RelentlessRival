@@ -1,0 +1,327 @@
+(defrule
+    (building-type-count town-center > 0)
+    (unit-type-count villager >= 6)
+    (building-type-count-total lumber-camp == 0)
+    (up-pending-objects c: lumber-camp == 0)
+    (can-build lumber-camp)
+=>
+    (build lumber-camp)
+)
+
+(defrule
+    (building-type-count town-center > 0)
+    (unit-type-count villager >= 10)
+    (building-type-count-total mill == 0)
+    (up-pending-objects c: mill == 0)
+    (can-build mill)
+=>
+    (build mill)
+)
+
+(defrule
+    (building-type-count town-center > 0)
+    (unit-type-count villager >= 15)
+    (building-type-count-total mining-camp == 0)
+    (up-pending-objects c: mining-camp == 0)
+    (can-build mining-camp)
+=>
+    (build mining-camp)
+)
+
+; Carts replace two camps. Settlements also replace the mill.
+(defrule
+    (building-type-count town-center > 0)
+    (unit-type-count villager >= 6)
+    (building-type-count-total mule-cart == 0)
+    (up-pending-objects c: mule-cart == 0)
+    (can-build mule-cart)
+=>
+    (set-strategic-number sn-mule-cart-dropsite-placement lumber-camp)
+    (build mule-cart)
+)
+
+(defrule
+    (building-type-count town-center > 0)
+    (unit-type-count villager >= 15)
+    (building-type-count-total mule-cart == 1)
+    (up-pending-objects c: mule-cart == 0)
+    (can-build mule-cart)
+=>
+    (set-strategic-number sn-mule-cart-dropsite-placement mining-camp)
+    (build mule-cart)
+)
+
+(defrule
+    (building-type-count town-center > 0)
+    (unit-type-count villager >= 6)
+    (building-type-count-total rr-settlement == 0)
+    (up-pending-objects c: rr-settlement == 0)
+    (can-build rr-settlement)
+=>
+    (set-strategic-number sn-preferred-settlement-placement 3)
+    (build rr-settlement)
+)
+
+(defrule
+    (building-type-count town-center > 0)
+    (unit-type-count villager >= 15)
+    (building-type-count-total rr-settlement == 1)
+    (up-pending-objects c: rr-settlement == 0)
+    (can-build rr-settlement)
+=>
+    (set-strategic-number sn-preferred-settlement-placement 4)
+    (build rr-settlement)
+)
+
+; A second distinct Dark Age building even when two camps are the same type.
+(defrule
+    (building-type-count town-center > 0)
+    (or (current-age >= feudal-age)
+        (or (up-research-status c: feudal-age >= research-pending)
+            (and (unit-type-count villager >= 16) (not (research-available feudal-age)))))
+    (building-type-count-total barracks == 0)
+    (up-pending-objects c: barracks == 0)
+    (can-build barracks)
+=>
+    (build barracks)
+)
+
+(defrule
+    (building-type-count town-center > 0)
+    (current-age >= feudal-age)
+    (or (goal gl-saving 0) (goal gl-alert 1))
+    (or (goal gl-prefer-stable 1)
+        (or (goal gl-vs-horses 1) (up-timer-status tm-skirmishers == timer-running)))
+    (building-type-count-total stable == 0)
+    (up-pending-objects c: stable == 0)
+    (can-build stable)
+=>
+    (build stable)
+)
+
+(defrule
+    (building-type-count town-center > 0)
+    (current-age >= feudal-age)
+    (or (goal gl-saving 0) (or (goal gl-alert 1) (not (building-available market))))
+    (or (goal gl-vs-ranged 1)
+        (or (goal gl-main archer-line) (current-age >= castle-age)))
+    (building-type-count-total archery-range == 0)
+    (up-pending-objects c: archery-range == 0)
+    (can-build archery-range)
+=>
+    (build archery-range)
+)
+
+(defrule
+    (building-type-count town-center > 0)
+    (building-type-count-total blacksmith == 0)
+    (up-pending-objects c: blacksmith == 0)
+    (can-build blacksmith)
+=>
+    (build blacksmith)
+)
+
+(defrule
+    (building-type-count town-center > 0)
+    (or (goal gl-saving 1) (or (current-age >= castle-age) (wood-amount >= 450)))
+    (building-type-count-total market == 0)
+    (up-pending-objects c: market == 0)
+    (can-build market)
+=>
+    (build market)
+)
+
+(defrule
+    (goal gl-alert 1)
+    (current-age == feudal-age)
+    (building-type-count town-center > 0)
+    (building-type-count-total watch-tower == 0)
+    (up-pending-objects c: watch-tower == 0)
+    (can-build watch-tower)
+=>
+    (build watch-tower)
+)
+
+(defrule
+    (building-type-count town-center > 0)
+    (current-age >= castle-age)
+    (or (goal gl-fortified 1) (or (goal gl-saving 1) (soldier-count >= 8)))
+    (building-type-count-total siege-workshop == 0)
+    (up-pending-objects c: siege-workshop == 0)
+    (can-build siege-workshop)
+=>
+    (build siege-workshop)
+)
+
+(defrule
+    (goal gl-alert 0)
+    (current-age >= castle-age)
+    (building-type-count town-center > 0)
+    (building-type-count-total town-center < 3)
+    (or (goal gl-closed 1) (unit-type-count villager >= 34))
+    (unit-type-count villager g:< gl-villager-limit)
+    (up-pending-objects c: town-center == 0)
+    (can-build town-center)
+=>
+    (build town-center)
+)
+
+(defrule
+    (building-type-count town-center > 0)
+    (or (goal gl-vs-horses 1) (unit-type-count villager >= 40))
+    (building-type-count-total monastery == 0)
+    (up-pending-objects c: monastery == 0)
+    (can-build monastery)
+=>
+    (build monastery)
+)
+
+(defrule
+    (building-type-count town-center > 0)
+    (unit-type-count villager >= 36)
+    (building-type-count-total rr-fortified-church == 0)
+    (up-pending-objects c: rr-fortified-church == 0)
+    (can-build rr-fortified-church)
+=>
+    (build rr-fortified-church)
+)
+
+(defrule
+    (building-type-count town-center > 0)
+    (or (unit-type-count villager >= 45) (goal gl-saving 1))
+    (building-type-count-total university == 0)
+    (up-pending-objects c: university == 0)
+    (can-build university)
+=>
+    (build university)
+)
+
+(defrule
+    (building-type-count town-center > 0)
+    (building-type-count-total castle < 3)
+    (up-pending-objects c: castle == 0)
+    (can-build castle)
+=>
+    (build castle)
+)
+
+(defrule
+    (building-type-count town-center > 0)
+    (idle-farm-count == 0)
+    (building-type-count-total farm g:< gl-farm-limit)
+    (or (food-amount < 140) (wood-amount >= 135))
+    (up-pending-objects c: farm < 2)
+    (can-build farm)
+=>
+    (build farm)
+)
+
+(defrule
+    (building-type-count town-center > 0)
+    (fe-idle-pasture-count == 0)
+    (building-type-count-total rr-pasture-land g:< gl-farm-limit)
+    (building-type-count-total rr-pasture-wet g:< gl-farm-limit)
+    (up-pending-objects c: rr-pasture == 0)
+    (can-build rr-pasture)
+=>
+    (build rr-pasture)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (goal gl-main archer-line)
+    (building-type-count-total archery-range g:< gl-producers)
+    (up-pending-objects c: archery-range == 0)
+    (wood-amount >= 240)
+    (can-build archery-range)
+=>
+    (build archery-range)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (not (goal gl-main archer-line))
+    (building-type-count-total stable g:< gl-producers)
+    (up-pending-objects c: stable == 0)
+    (wood-amount >= 240)
+    (can-build stable)
+=>
+    (build stable)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (current-age >= castle-age)
+    (or (goal gl-vs-horses 1) (gold-amount < 90))
+    (building-type-count-total barracks < 3)
+    (up-pending-objects c: barracks == 0)
+    (wood-amount >= 300)
+    (can-build barracks)
+=>
+    (build barracks)
+)
+
+; Re-site camps for long walks. Do not spend the same wood every evaluation.
+(defrule
+    (up-timer-status tm-camp != timer-running)
+    (goal gl-alert 0)
+    (current-age >= feudal-age)
+    (building-type-count town-center > 0)
+    (wood-amount >= 230)
+    (dropsite-min-distance wood >= 5)
+    (dropsite-min-distance wood < 50)
+    (up-pending-objects c: lumber-camp == 0)
+    (can-build lumber-camp)
+=>
+    (build lumber-camp)
+    (enable-timer tm-camp 55)
+)
+
+(defrule
+    (up-timer-status tm-camp != timer-running)
+    (goal gl-alert 0)
+    (current-age >= castle-age)
+    (building-type-count town-center > 0)
+    (or (and (dropsite-min-distance gold >= 5) (dropsite-min-distance gold < 50))
+        (and (dropsite-min-distance stone >= 5) (dropsite-min-distance stone < 50)))
+    (wood-amount >= 210)
+    (up-pending-objects c: mining-camp == 0)
+    (can-build mining-camp)
+=>
+    (build mining-camp)
+    (enable-timer tm-camp 45)
+)
+
+(defrule
+    (up-timer-status tm-camp != timer-running)
+    (goal gl-alert 0)
+    (current-age >= castle-age)
+    (building-type-count town-center > 0)
+    (building-type-count-total rr-settlement < 8)
+    (dropsite-min-distance gold >= 5)
+    (dropsite-min-distance gold < 50)
+    (wood-amount >= 230)
+    (up-pending-objects c: rr-settlement == 0)
+    (can-build rr-settlement)
+=>
+    (set-strategic-number sn-preferred-settlement-placement 4)
+    (build rr-settlement)
+    (enable-timer tm-camp 55)
+)
+
+(defrule
+    (up-timer-status tm-camp != timer-running)
+    (goal gl-alert 0)
+    (current-age >= castle-age)
+    (building-type-count town-center > 0)
+    (building-type-count-total rr-settlement < 8)
+    (dropsite-min-distance stone >= 5)
+    (dropsite-min-distance stone < 50)
+    (wood-amount >= 230)
+    (up-pending-objects c: rr-settlement == 0)
+    (can-build rr-settlement)
+=>
+    (set-strategic-number sn-preferred-settlement-placement 5)
+    (build rr-settlement)
+    (enable-timer tm-camp 55)
+)

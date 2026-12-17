@@ -1,0 +1,145 @@
+(defrule
+    (not (goal gl-water rr-land))
+=>
+    (set-goal gl-fish-limit 5)
+    (set-goal gl-fleet-limit 5)
+    (set-strategic-number sn-number-boat-explore-groups 1)
+    (set-strategic-number sn-number-boat-attack-groups 2)
+    (set-strategic-number sn-minimum-boat-attack-group-size 3)
+    (set-strategic-number sn-maximum-boat-attack-group-size 12)
+    (disable-self)
+)
+
+(defrule
+    (goal gl-water rr-sea)
+=>
+    (set-goal gl-fish-limit 8)
+    (set-goal gl-fleet-limit 12)
+    (disable-self)
+)
+
+(defrule
+    (goal gl-water rr-sea)
+    (current-age >= castle-age)
+=>
+    (set-goal gl-fish-limit 13)
+    (set-goal gl-fleet-limit 26)
+    (disable-self)
+)
+
+; An explored lake is not necessarily a buildable coastline.
+(defrule
+    (not (goal gl-water rr-land))
+    (up-timer-status tm-dock != timer-running)
+    (building-type-count town-center > 0)
+    (unit-type-count villager >= 7)
+    (or (building-type-count-total dock == 0)
+        (and (goal gl-water rr-sea)
+             (and (current-age >= feudal-age) (building-type-count-total dock < 3))))
+    (up-pending-objects c: dock == 0)
+    (can-build dock)
+=>
+    (build dock)
+    (enable-timer tm-dock 35)
+)
+
+(defrule
+    (building-type-count dock > 0)
+    (building-type-count town-center > 0)
+    (unit-type-count-total fishing-ship g:< gl-fish-limit)
+    (or (unit-type-count fishing-ship < 3) (wood-amount >= 165))
+    (up-can-train 0 c: fishing-ship)
+=>
+    (up-train 0 c: fishing-ship)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (warboat-count >= 2)
+    (can-research ri-war-galley)
+=>
+    (research ri-war-galley)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (warboat-count >= 4)
+    (can-research ri-galleon)
+=>
+    (research ri-galleon)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (unit-type-count fishing-ship >= 6)
+    (can-research ri-gillnets)
+=>
+    (research ri-gillnets)
+)
+
+; On an unexplored sea the training filter would reject the first scout ship.
+(defrule
+    (goal gl-water rr-sea)
+    (goal gl-army-budget 1)
+    (warboat-count < 2)
+=>
+    (set-strategic-number sn-dock-training-filter 0)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (building-type-count dock > 0)
+    (or (goal gl-water rr-sea) (players-unit-type-count any-enemy warship-class > 0))
+    (unit-type-count-total fire-ship-line < 5)
+    (warboat-count g:< gl-fleet-limit)
+    (up-can-train 0 c: fire-ship-line)
+=>
+    (up-train 0 c: fire-ship-line)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (building-type-count dock > 0)
+    (warboat-count g:< gl-fleet-limit)
+    (up-can-train 0 c: galley-line)
+=>
+    (up-train 0 c: galley-line)
+)
+
+(defrule
+    (strategic-number sn-dock-training-filter == 0)
+=>
+    (set-strategic-number sn-dock-training-filter 1)
+)
+
+(defrule
+    (goal gl-water rr-sea)
+    (current-age >= castle-age)
+    (building-type-count town-center > 0)
+    (soldier-count >= 5)
+    (unit-type-count-total transport-ship < 2)
+    (can-train transport-ship)
+=>
+    (train transport-ship)
+)
+
+; Only the engine's normal land groups can request transport.
+(defrule
+    (goal gl-water rr-sea)
+    (unit-type-count transport-ship > 0)
+    (goal gl-alert 0)
+    (up-timer-status tm-support != timer-running)
+    (strategic-number sn-number-attack-groups == 0)
+=>
+    (set-strategic-number sn-minimum-attack-group-size 5)
+    (set-strategic-number sn-maximum-attack-group-size 10)
+    (set-strategic-number sn-number-attack-groups 2)
+)
+
+(defrule
+    (strategic-number sn-number-attack-groups > 0)
+    (or (goal gl-alert 1)
+        (or (unit-type-count transport-ship == 0) (up-timer-status tm-support == timer-running)))
+=>
+    (set-strategic-number sn-number-attack-groups 0)
+)

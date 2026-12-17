@@ -1,0 +1,241 @@
+(defrule
+    (up-timer-status tm-scan != timer-running)
+=>
+    (set-goal gl-vs-horses 0)
+    (set-goal gl-vs-ranged 0)
+    (set-goal gl-fortified 0)
+)
+
+(defrule
+    (up-timer-status tm-scan != timer-running)
+    (goal gl-water rr-land)
+    (or (up-gaia-type-count c: ocean-fish-class >= 3)
+        (or (building-type-count dock > 0) (players-building-type-count any-enemy dock > 0)))
+=>
+    (set-goal gl-water rr-hybrid)
+)
+
+(defrule
+    (up-timer-status tm-scan != timer-running)
+    (or (players-unit-type-count any-enemy cavalry-class >= 3)
+        (players-unit-type-count any-enemy scout-cavalry-line >= 2))
+=>
+    (set-goal gl-vs-horses 1)
+)
+
+(defrule
+    (up-timer-status tm-scan != timer-running)
+    (or (players-unit-type-count any-enemy archery-class >= 4)
+        (players-unit-type-count any-enemy cavalry-archer-class >= 3))
+=>
+    (set-goal gl-vs-ranged 1)
+)
+
+; Keep the counter long enough to finish a production cycle after losing sight.
+(defrule
+    (up-timer-status tm-scan != timer-running)
+    (players-unit-type-count any-enemy skirmisher-line >= 5)
+=>
+    (enable-timer tm-skirmishers 45)
+)
+
+(defrule
+    (up-timer-status tm-scan != timer-running)
+    (players-unit-type-count any-enemy spearman-line >= 5)
+=>
+    (enable-timer tm-spears 45)
+)
+
+(defrule
+    (up-timer-status tm-scan != timer-running)
+    (or (players-building-type-count any-enemy wall-class >= 5)
+        (or (players-building-type-count any-enemy gate-class > 0)
+        (or (players-building-type-count any-enemy castle > 0)
+        (or (players-building-type-count any-enemy watch-tower > 0)
+            (enemy-buildings-in-town)))))
+=>
+    (set-goal gl-fortified 1)
+)
+
+(defrule
+    (up-timer-status tm-scan != timer-running)
+=>
+    (enable-timer tm-scan 6)
+)
+
+; An isolated passing scout is not an invasion. Refresh the grace period on contact.
+(defrule
+    (or (up-enemy-units-in-town >= 3)
+        (and (up-enemy-units-in-town > 0) (town-under-attack)))
+=>
+    (enable-timer tm-danger 18)
+)
+
+(defrule
+    (goal gl-alert 0)
+    (up-timer-status tm-danger == timer-running)
+=>
+    (set-goal gl-alert 1)
+    (set-goal gl-message rr-help)
+    (set-goal gl-regroup-at 0)
+    (up-reset-attack-now)
+    (up-retreat-now)
+    (set-strategic-number sn-camp-max-distance 15)
+    (set-strategic-number sn-maximum-wood-drop-distance 12)
+)
+
+(defrule
+    (goal gl-alert 1)
+    (timer-triggered tm-danger)
+=>
+    (set-goal gl-alert 0)
+    (set-goal gl-message 0)
+    (set-strategic-number sn-maximum-wood-drop-distance -1)
+    (disable-timer tm-danger)
+)
+
+; Prefer an available mobile line, never reserve production for a missing one.
+(defrule
+    (true)
+=>
+    (set-goal gl-main archer-line)
+    (set-goal gl-wave 6)
+    (set-goal gl-counter-limit 4)
+    (set-goal gl-saving 0)
+    (set-goal gl-army-budget 0)
+    (set-goal gl-siege-ready 0)
+)
+
+(defrule
+    (current-age == feudal-age)
+    (goal gl-prefer-stable 1)
+    (building-available stable)
+    (unit-available scout-cavalry-line)
+=>
+    (set-goal gl-main scout-cavalry-line)
+    (set-goal gl-wave 4)
+)
+
+(defrule
+    (current-age >= castle-age)
+    (or (goal gl-prefer-stable 1)
+        (or (up-research-status c: ri-crossbow <= research-unavailable)
+            (and (up-timer-status tm-skirmishers == timer-running)
+                 (up-timer-status tm-spears != timer-running))))
+    (unit-available knight-line)
+=>
+    (set-goal gl-main knight-line)
+)
+
+(defrule
+    (current-age >= castle-age)
+    (or (goal gl-vs-horses 1)
+        (and (goal gl-prefer-stable 1) (not (unit-available knight-line))))
+    (unit-available camel-line)
+=>
+    (set-goal gl-main camel-line)
+)
+
+(defrule
+    (current-age >= castle-age)
+    (up-timer-status tm-spears == timer-running)
+    (up-timer-status tm-skirmishers != timer-running)
+    (up-research-status c: ri-crossbow > research-unavailable)
+    (unit-available archer-line)
+=>
+    (set-goal gl-main archer-line)
+)
+
+(defrule
+    (current-age == dark-age)
+    (research-available feudal-age)
+    (or (unit-type-count villager >= 25)
+        (and (goal gl-closed 0) (unit-type-count villager >= 21)))
+=>
+    (set-goal gl-saving 1)
+)
+
+(defrule
+    (current-age == feudal-age)
+    (up-research-status c: castle-age < research-pending)
+    (or (goal gl-closed 1)
+        (or (unit-type-count villager >= 31) (food-amount >= 650)))
+=>
+    (set-goal gl-saving 1)
+)
+
+(defrule
+    (current-age == castle-age)
+    (up-research-status c: imperial-age < research-pending)
+    (or (unit-type-count villager >= 72)
+        (and (food-amount >= 800) (gold-amount >= 550)))
+=>
+    (set-goal gl-saving 1)
+)
+
+; A missing prerequisite or an inaccessible mine must not lock out production.
+(defrule
+    (goal gl-saving 0)
+    (up-timer-status tm-reserve != timer-disabled)
+=>
+    (disable-timer tm-reserve)
+)
+
+(defrule
+    (goal gl-saving 1)
+    (up-timer-status tm-reserve == timer-disabled)
+    (up-timer-status tm-spend != timer-running)
+=>
+    (enable-timer tm-reserve 80)
+)
+
+(defrule
+    (timer-triggered tm-reserve)
+=>
+    (disable-timer tm-reserve)
+    (enable-timer tm-spend 35)
+)
+
+(defrule
+    (up-timer-status tm-spend == timer-running)
+=>
+    (set-goal gl-saving 0)
+)
+
+(defrule
+    (current-age >= castle-age)
+=>
+    (set-goal gl-wave 12)
+    (set-goal gl-counter-limit 10)
+)
+
+(defrule
+    (current-age == imperial-age)
+=>
+    (set-goal gl-wave 20)
+    (set-goal gl-counter-limit 20)
+)
+
+(defrule
+    (population-cap <= 75)
+    (up-compare-goal gl-wave > 8)
+=>
+    (set-goal gl-wave 8)
+)
+
+(defrule
+    (building-type-count town-center > 0)
+    (current-age >= feudal-age)
+    (or (goal gl-saving 0) (goal gl-alert 1))
+=>
+    (set-goal gl-army-budget 1)
+)
+
+(defrule
+    (or (unit-type-count battering-ram-line > 0)
+        (or (unit-type-count armored-elephant-line > 0)
+        (or (unit-type-count trebuchet-set > 0)
+            (unit-type-count rr-traction-treb > 0))))
+=>
+    (set-goal gl-siege-ready 1)
+)

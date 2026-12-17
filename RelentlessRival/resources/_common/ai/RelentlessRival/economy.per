@@ -1,0 +1,341 @@
+; Keep the first TC affordable on nomad starts and rebuild it before spending elsewhere.
+(defrule
+    (building-type-count-total town-center == 0)
+    (unit-type-count villager > 0)
+    (up-pending-objects c: town-center == 0)
+    (can-build town-center)
+=>
+    (build town-center)
+)
+
+(defrule
+    (building-type-count town-center > 0)
+    (population-headroom > 0)
+    (or (housing-headroom < 4)
+        (and (current-age >= feudal-age) (housing-headroom < 9)))
+    (up-pending-objects c: house < 1)
+    (can-build house)
+=>
+    (build house)
+)
+
+(defrule
+    (current-age == dark-age)
+    (or (unit-type-count villager >= 17)
+        (or (town-under-attack) (and (civ-selected chinese) (food-amount < 50))))
+    (can-research ri-loom)
+=>
+    (research ri-loom)
+)
+
+(defrule
+    (current-age == dark-age)
+    (or (unit-type-count villager g:>= gl-villager-limit)
+        (or (unit-type-count villager >= 23)
+            (and (goal gl-closed 0) (unit-type-count villager >= 18))))
+    (can-research feudal-age)
+=>
+    (research feudal-age)
+)
+
+(defrule
+    (current-age == feudal-age)
+    (can-research castle-age)
+=>
+    (research castle-age)
+)
+
+(defrule
+    (current-age == castle-age)
+    (can-research imperial-age)
+=>
+    (research imperial-age)
+)
+
+(defrule
+    (goal gl-saving 0)
+    (unit-type-count villager >= 34)
+    (can-research ri-wheel-barrow)
+=>
+    (research ri-wheel-barrow)
+)
+
+(defrule
+    (goal gl-saving 0)
+    (unit-type-count villager >= 58)
+    (can-research ri-hand-cart)
+=>
+    (research ri-hand-cart)
+)
+
+(defrule
+    (unit-type-count-total villager g:< gl-villager-limit)
+    (or (current-age >= feudal-age) (goal gl-saving 0))
+    (can-train villager)
+=>
+    (train villager)
+)
+
+; Report observed milestones, not queued research or training orders.
+(defrule
+    (building-type-count town-center > 0)
+    (unit-type-count villager >= 10)
+=>
+    (up-log-data 0 "RR:P%d:ECO" g: gl-seat)
+    (disable-self)
+)
+
+(defrule
+    (current-age >= feudal-age)
+=>
+    (up-log-data 0 "RR:P%d:FEUDAL" g: gl-seat)
+    (disable-self)
+)
+
+(defrule
+    (current-age >= castle-age)
+=>
+    (up-log-data 0 "RR:P%d:CASTLE" g: gl-seat)
+    (disable-self)
+)
+
+(defrule
+    (current-age >= imperial-age)
+=>
+    (up-log-data 0 "RR:P%d:IMPERIAL" g: gl-seat)
+    (disable-self)
+)
+
+; Reallocate on a slow clock, not on each script pass.
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (current-age == dark-age)
+    (up-research-status c: feudal-age < research-pending)
+=>
+    (set-strategic-number sn-food-gatherer-percentage 100)
+    (set-strategic-number sn-wood-gatherer-percentage 0)
+    (set-strategic-number sn-gold-gatherer-percentage 0)
+    (set-strategic-number sn-stone-gatherer-percentage 0)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (current-age == dark-age)
+    (unit-type-count villager >= 6)
+=>
+    (set-strategic-number sn-food-gatherer-percentage 68)
+    (set-strategic-number sn-wood-gatherer-percentage 32)
+    (set-strategic-number sn-gold-gatherer-percentage 0)
+    (set-strategic-number sn-stone-gatherer-percentage 0)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (current-age == dark-age)
+    (unit-type-count villager >= 14)
+=>
+    (set-strategic-number sn-food-gatherer-percentage 66)
+    (set-strategic-number sn-wood-gatherer-percentage 25)
+    (set-strategic-number sn-gold-gatherer-percentage 9)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (current-age == dark-age)
+    (up-research-status c: feudal-age >= research-pending)
+=>
+    (set-strategic-number sn-food-gatherer-percentage 39)
+    (set-strategic-number sn-wood-gatherer-percentage 43)
+    (set-strategic-number sn-gold-gatherer-percentage 18)
+    (set-strategic-number sn-stone-gatherer-percentage 0)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (current-age >= feudal-age)
+    (goal gl-main archer-line)
+=>
+    (set-strategic-number sn-food-gatherer-percentage 40)
+    (set-strategic-number sn-wood-gatherer-percentage 37)
+    (set-strategic-number sn-gold-gatherer-percentage 23)
+    (set-strategic-number sn-stone-gatherer-percentage 0)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (current-age >= feudal-age)
+    (not (goal gl-main archer-line))
+=>
+    (set-strategic-number sn-food-gatherer-percentage 53)
+    (set-strategic-number sn-wood-gatherer-percentage 25)
+    (set-strategic-number sn-gold-gatherer-percentage 22)
+    (set-strategic-number sn-stone-gatherer-percentage 0)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (current-age >= castle-age)
+=>
+    (up-modify-sn sn-food-gatherer-percentage c:- 4)
+    (up-modify-sn sn-wood-gatherer-percentage c:- 3)
+    (set-strategic-number sn-stone-gatherer-percentage 7)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (current-age >= feudal-age)
+    (goal gl-saving 1)
+=>
+    (set-strategic-number sn-food-gatherer-percentage 55)
+    (set-strategic-number sn-wood-gatherer-percentage 23)
+    (set-strategic-number sn-gold-gatherer-percentage 22)
+    (set-strategic-number sn-stone-gatherer-percentage 0)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (goal gl-water rr-sea)
+    (unit-type-count villager >= 7)
+    (goal gl-saving 0)
+=>
+    (up-modify-sn sn-food-gatherer-percentage c:- 10)
+    (up-modify-sn sn-wood-gatherer-percentage c:+ 10)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (building-type-count-total town-center == 0)
+=>
+    (set-strategic-number sn-food-gatherer-percentage 10)
+    (set-strategic-number sn-wood-gatherer-percentage 60)
+    (set-strategic-number sn-gold-gatherer-percentage 0)
+    (set-strategic-number sn-stone-gatherer-percentage 30)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+=>
+    (set-strategic-number sn-minimum-number-hunters 0)
+    (set-strategic-number sn-cap-civilian-explorers 0)
+    (set-goal gl-farm-limit 0)
+    (set-goal gl-producers 1)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (goal gl-alert 0)
+    (unit-type-count villager >= 6)
+    (current-age == dark-age)
+    (dropsite-min-distance boar-hunting < 18)
+=>
+    (set-strategic-number sn-minimum-number-hunters 5)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (goal gl-alert 0)
+    (soldier-count == 0)
+    (unit-type-count villager >= 5)
+    (current-age == dark-age)
+=>
+    (set-strategic-number sn-cap-civilian-explorers 1)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (goal gl-alert 0)
+=>
+    (set-strategic-number sn-camp-max-distance 25)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (goal gl-alert 0)
+    (current-age >= castle-age)
+=>
+    (set-strategic-number sn-camp-max-distance 50)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (unit-type-count villager >= 12)
+=>
+    (set-goal gl-farm-limit 3)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (current-age == dark-age)
+    (unit-type-count villager >= 17)
+    (food-amount < 250)
+=>
+    (set-goal gl-farm-limit 7)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (or (current-age >= feudal-age) (up-research-status c: feudal-age >= research-pending))
+=>
+    (up-get-fact rr-fact-units villager gl-farm-limit)
+    (up-modify-goal gl-farm-limit c:* 41)
+    (up-modify-goal gl-farm-limit c:/ 100)
+    (up-get-fact rr-fact-units villager gl-producers)
+    (up-modify-goal gl-producers c:z/ 15)
+    (up-modify-goal gl-producers c:max 1)
+    (up-modify-goal gl-producers c:min 7)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (building-available rr-pasture)
+=>
+    (up-modify-goal gl-farm-limit c:/ 2)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+=>
+    (enable-timer tm-economy 8)
+)
+
+(defrule
+    (up-timer-status tm-market != timer-running)
+    (building-type-count-total town-center == 0)
+    (stone-amount < 100)
+    (can-buy-commodity stone)
+=>
+    (buy-commodity stone)
+    (enable-timer tm-market 8)
+)
+
+(defrule
+    (up-timer-status tm-market != timer-running)
+    (wood-amount < 80)
+    (gold-amount > 400)
+    (can-buy-commodity wood)
+=>
+    (buy-commodity wood)
+    (enable-timer tm-market 12)
+)
+
+(defrule
+    (up-timer-status tm-market != timer-running)
+    (or (gold-amount < 200)
+        (and (goal gl-saving 1) (gold-amount < 800)))
+    (wood-amount > 650)
+    (can-sell-commodity wood)
+=>
+    (sell-commodity wood)
+    (enable-timer tm-market 8)
+)
+
+(defrule
+    (up-timer-status tm-market != timer-running)
+    (or (gold-amount < 250)
+        (and (goal gl-saving 1) (gold-amount < 800)))
+    (food-amount > 1050)
+    (can-sell-commodity food)
+=>
+    (sell-commodity food)
+    (enable-timer tm-market 8)
+)
