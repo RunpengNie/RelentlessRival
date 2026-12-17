@@ -14,10 +14,19 @@
 (defconst rr-attack-move 19)
 (defconst rr-position-focus 11)
 
+(defconst rr-fact-seconds 0)
 (defconst rr-fact-cap 1)
+(defconst rr-fact-food 5)
+(defconst rr-fact-wood 6)
+(defconst rr-fact-stone 7)
+(defconst rr-fact-gold 8)
 (defconst rr-fact-soldiers 13)
+(defconst rr-fact-warships 16)
+(defconst rr-fact-age 19)
+(defconst rr-fact-civ 21)
 (defconst rr-fact-player 22)
 (defconst rr-fact-units 25)
+(defconst rr-fact-buildings 28)
 (defconst rr-fact-ally-sn 37)
 
 (defconst gl-role 41)
@@ -62,6 +71,8 @@
 (defconst gl-volley-y 73)
 (defconst gl-local-count 74)
 (defconst gl-remote-count 76)
+(defconst gl-log-time 78)
+(defconst gl-log-value 79)
 
 (defconst tm-scan 1)
 (defconst tm-danger 2)
@@ -82,6 +93,7 @@
 (defconst tm-spend 17)
 (defconst tm-skirmishers 18)
 (defconst tm-spears 19)
+(defconst tm-review 20)
 
 (defrule
     (true)
@@ -141,6 +153,5 @@
     (set-goal gl-launch 0)
     (set-goal gl-volley 0)
     (up-get-fact rr-fact-player 0 gl-seat)
-    (up-log-data 0 "RR:P%d:START" g: gl-seat)
     (disable-self)
 )

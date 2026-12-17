@@ -5,6 +5,8 @@
 =>
     (set-strategic-number sn-wall-targeting-mode 1)
     (enable-timer tm-siege-wait 80)
+    (up-log-data 0 "RR:P%d:FORTIFIED" g: gl-seat)
+    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
 )
 
 (defrule
@@ -24,6 +26,8 @@
     (set-goal gl-regroup-at 0)
     (set-goal gl-message 0)
     (enable-timer tm-attack 28)
+    (up-log-data 0 "RR:P%d:REGROUP" g: gl-seat)
+    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
 )
 
 ; Do not restart a timed-out siege wait just because the wall is still visible.
@@ -87,6 +91,9 @@
     (up-modify-goal gl-regroup-at c:z/ 2)
     (attack-now)
     (up-log-data 0 "RR:P%d:ATTACK" g: gl-seat)
+    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
+    (up-log-data 0 "RR:TARGET=%d" s: sn-target-player-number)
+    (up-log-data 0 "RR:SIEGE=%d" g: gl-siege-ready)
     (enable-timer tm-attack 40)
     (set-goal gl-launch 0)
     (set-goal gl-join 0)
