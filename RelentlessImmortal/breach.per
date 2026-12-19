@@ -1,0 +1,270 @@
+; Target a sighted enemy gate or wall with siege, not the entire army.
+; Immortal's global automatic wall-targeting switch stays off.
+(defconst rim-breach 718)
+(defconst rim-focus 719)
+(defconst rim-foe 720)
+(defconst rim-wall-x 721)
+(defconst rim-wall-y 722)
+(defconst rim-wall-id 723)
+(defconst rim-wall-slot 724)
+(defconst rim-distance 725)
+(defconst rim-breach-timer 87)
+(defconst rim-siege-timer 88)
+(defconst rim-guns -235)
+(defconst rim-traction 1942)
+
+(defrule
+    (true)
+=>
+    (set-goal rim-breach 0)
+    (set-goal rim-wall-slot 0)
+    (disable-self)
+)
+
+(defrule
+    (or (map-type 12) (map-type 196))
+    (current-age >= castle-age)
+    (building-type-count town-center > 0)
+    (soldier-count >= 4)
+    (not (town-under-attack))
+    (not (enemy-buildings-in-town))
+    (up-enemy-units-in-town < 3)
+    (up-timer-status rim-breach-timer != timer-running)
+=>
+    (enable-timer rim-breach-timer 7)
+    (up-modify-goal rim-focus s:= sn-focus-player-number)
+    (up-modify-goal rim-foe s:= sn-target-player-number)
+    (up-get-point position-self rim-home-x)
+    (set-goal rim-breach 1)
+    (set-goal rim-touch 1)
+)
+
+(defrule
+    (goal rim-breach 1)
+    (up-compare-goal rim-foe >= 1)
+    (up-compare-goal rim-foe <= 8)
+=>
+    (up-modify-sn sn-focus-player-number g:= rim-foe)
+    (set-goal rim-breach 2)
+)
+
+(defrule
+    (goal rim-breach 2)
+    (or (not (player-in-game focus-player)) (not (players-stance focus-player enemy)))
+=>
+    (set-goal rim-breach 1)
+)
+
+(defrule
+    (goal rim-breach 1)
+=>
+    (up-find-player enemy find-closest rim-foe)
+)
+
+(defrule
+    (goal rim-breach 1)
+    (or (up-compare-goal rim-foe < 1) (up-compare-goal rim-foe > 8))
+=>
+    (up-find-player enemy bf-ordered rim-foe)
+)
+
+(defrule
+    (goal rim-breach 1)
+    (up-compare-goal rim-foe >= 1)
+    (up-compare-goal rim-foe <= 8)
+=>
+    (up-modify-sn sn-focus-player-number g:= rim-foe)
+    (set-goal rim-breach 2)
+)
+
+(defrule
+    (goal rim-breach 2)
+    (player-in-game focus-player)
+    (players-stance focus-player enemy)
+=>
+    (up-full-reset-search)
+    (up-set-target-point rim-home-x)
+    (up-find-remote c: gate-class c: 12)
+    (up-find-remote c: wall-class c: 40)
+    ; Undamaged wall segments can reside on the inactive object list.
+    (up-reset-search 0 0 1 0)
+    (up-filter-status c: 2 c: 1)
+    (up-find-status-remote c: wall-class c: 40)
+    (up-clean-search search-remote -1 0)
+    (up-remove-objects search-remote 20 g:!= rim-foe)
+    (up-clean-search search-remote 44 1)
+    (up-get-search-state rim-local)
+    (set-goal rim-breach 3)
+)
+
+(defrule
+    (goal rim-breach 3)
+    (up-compare-goal rim-wall-slot g:>= rim-remote)
+=>
+    (set-goal rim-wall-slot 0)
+)
+
+(defrule
+    (goal rim-breach 3)
+    (up-compare-goal rim-remote > 0)
+    (up-set-target-object search-remote g: rim-wall-slot)
+=>
+    (up-get-point position-object rim-wall-x)
+    (up-get-object-data 0 rim-wall-id)
+    (up-remove-objects search-remote 0 g:!= rim-wall-id)
+    (set-goal rim-breach 4)
+)
+
+(defrule
+    (goal rim-breach 4)
+    (up-point-explored rim-wall-x != 0)
+=>
+    (up-set-target-point rim-wall-x)
+    (up-filter-distance c: -1 c: 18)
+    (up-find-local c: infantry-class c: 12)
+    (up-find-local c: archery-class c: 12)
+    (up-find-local c: cavalry-class c: 10)
+    (up-find-local c: cavalry-archer-class c: 6)
+    (up-find-local c: 944 c: 8)
+    (up-find-local c: 947 c: 6)
+    (up-remove-objects search-local 81 == 1744)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-clean-search search-local -1 0)
+    (up-get-search-state rim-local)
+    (set-goal rim-breach 5)
+)
+
+; Only fill a missing siege slot. The base program owns normal replenishment.
+(defrule
+    (goal rim-breach 5)
+    (up-timer-status rim-siege-timer != timer-running)
+    (unit-type-count-total battering-ram-line == 0)
+    (unit-type-count-total armored-elephant-line == 0)
+    (unit-type-count-total rim-guns == 0)
+    (unit-type-count-total trebuchet-set == 0)
+    (unit-type-count-total rim-traction == 0)
+=>
+    (set-goal rim-breach 6)
+)
+
+(defrule
+    (goal rim-breach 6)
+    (soldier-count >= 8)
+    (building-type-count-total siege-workshop == 0)
+    (up-pending-objects c: siege-workshop == 0)
+    (can-build siege-workshop)
+=>
+    (build siege-workshop)
+    (enable-timer rim-siege-timer 30)
+    (set-goal rim-breach 5)
+)
+
+(defrule
+    (goal rim-breach 6)
+    (building-type-count siege-workshop > 0)
+    (can-train battering-ram-line)
+=>
+    (train battering-ram-line)
+    (enable-timer rim-siege-timer 30)
+    (set-goal rim-breach 5)
+)
+
+(defrule
+    (goal rim-breach 6)
+    (building-type-count siege-workshop > 0)
+    (can-train armored-elephant-line)
+=>
+    (train armored-elephant-line)
+    (enable-timer rim-siege-timer 30)
+)
+
+(defrule
+    (up-compare-goal rim-breach >= 5)
+    (up-compare-goal rim-local >= 3)
+=>
+    (up-reset-search 1 1 0 0)
+    (up-filter-distance c: -1 c: 45)
+    (up-find-local c: battering-ram-line c: 5)
+    (up-find-local c: armored-elephant-line c: 5)
+    (up-find-local c: rim-guns c: 5)
+    (up-find-local c: trebuchet-set c: 5)
+    (up-find-local c: rim-traction c: 3)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-remove-objects search-local 23 g:== rim-wall-id)
+    (up-remove-objects search-local 5 == 600)
+    (up-clean-search search-local 44 1)
+    (up-remove-objects search-local -1 >= 3)
+    (up-get-search-state rim-local)
+    (set-goal rim-breach 7)
+)
+
+(defrule
+    (goal rim-breach 7)
+    (up-compare-goal rim-local > 0)
+    (up-compare-goal rim-remote > 0)
+    (up-set-target-object search-local c: 0)
+    (up-path-distance rim-wall-x 0 <= 55)
+=>
+    (set-goal rim-breach 9)
+)
+
+; A wall can block a path even though a deployed gun can already hit it.
+(defrule
+    (goal rim-breach 7)
+    (up-compare-goal rim-local > 0)
+=>
+    (up-remove-objects search-local object-data-range < 8)
+    (up-remove-objects search-local -1 >= 1)
+    (up-get-search-state rim-local)
+    (set-goal rim-breach 8)
+)
+
+(defrule
+    (goal rim-breach 8)
+    (up-compare-goal rim-local > 0)
+    (up-set-target-object search-local c: 0)
+    (up-get-object-data 44 rim-distance)
+    (up-object-data object-data-range g:>= rim-distance)
+=>
+    (set-goal rim-breach 9)
+)
+
+(defrule
+    (goal rim-breach 9)
+    (up-compare-goal rim-remote > 0)
+    (up-set-target-object search-remote c: 0)
+    (up-object-data 20 g:== rim-foe)
+=>
+    (up-target-objects 1 action-default -1 1)
+    (up-get-fact 0 0 rim-time)
+    (up-log-data 0 "RI:P%d:BREACH" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:TARGET=%d" g: rim-foe)
+    (up-log-data 0 "RI:GROUP=%d" g: rim-local)
+    (up-log-data 0 "RI:X=%d" g: rim-wall-x)
+    (up-log-data 0 "RI:Y=%d" g: rim-wall-y)
+)
+
+; A stray fence near home must not starve a different front indefinitely.
+(defrule
+    (up-compare-goal rim-breach >= 4)
+    (up-compare-goal rim-breach < 9)
+=>
+    (up-modify-goal rim-wall-slot c:+ 1)
+)
+
+(defrule
+    (up-compare-goal rim-breach > 0)
+=>
+    (up-modify-sn sn-focus-player-number g:= rim-focus)
+    (set-goal rim-breach 0)
+)
+
+; Rule 9735 leaves this exact placement point for Immortal's next pass.
+(defrule
+    (or (goal rim-touch 1) (or (map-type 12) (map-type 196)))
+=>
+    (up-full-reset-search)
+    (up-set-precise-target-point vec22)
+    (set-goal rim-touch 0)
+)

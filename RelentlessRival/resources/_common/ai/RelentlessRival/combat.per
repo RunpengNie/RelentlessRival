@@ -1,54 +1,93 @@
+; Choose a live opponent before searching. A support order or transport group
+; preempts the sortie even between field samples.
 (defrule
-    (goal gl-fortified 1)
-    (up-timer-status tm-siege-wait == timer-disabled)
-    (soldier-count g:>= gl-wave)
+    (not (goal gl-phase rr-idle))
+    (or (goal gl-alert 1) (or (up-timer-status tm-support == timer-running)
+        (or (strategic-number sn-number-attack-groups > 0) (building-type-count town-center == 0))))
 =>
-    (set-strategic-number sn-wall-targeting-mode 1)
-    (enable-timer tm-siege-wait 80)
-    (up-log-data 0 "RR:P%d:FORTIFIED" g: gl-seat)
-    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
+    (set-goal gl-cause 5)
+)
+
+; On Arabia a few soldiers can raid a scouted economy, not assault a base.
+; Keep this choice for the whole sortie even as new troops finish at home.
+(defrule
+    (goal gl-phase rr-idle)
+=>
+    (set-goal gl-raid 0)
+    (set-goal gl-economic 0)
+    (set-goal gl-tc-zone 14)
+    (set-goal gl-wall-zone 14)
+    (set-goal gl-detour 16)
 )
 
 (defrule
-    (goal gl-fortified 0)
-    (up-timer-status tm-siege-wait != timer-disabled)
-=>
-    (set-strategic-number sn-wall-targeting-mode 0)
-    (disable-timer tm-siege-wait)
-)
-
-(defrule
-    (up-compare-goal gl-regroup-at > 0)
-    (soldier-count g:<= gl-regroup-at)
-=>
-    (up-reset-attack-now)
-    (up-retreat-now)
-    (set-goal gl-regroup-at 0)
-    (set-goal gl-message 0)
-    (enable-timer tm-attack 28)
-    (up-log-data 0 "RR:P%d:REGROUP" g: gl-seat)
-    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
-)
-
-; Do not restart a timed-out siege wait just because the wall is still visible.
-(defrule
+    (goal gl-phase rr-idle)
+    (goal gl-map rr-arabia)
+    (goal gl-join 0)
     (current-age >= feudal-age)
+    (or (soldier-count >= 3) (or (unit-type-count scout-cavalry-line >= 2)
+        (or (unit-type-count eagle-warrior-line >= 2) (unit-type-count rr-champi-line >= 2))))
+    (or (current-age == feudal-age) (soldier-count g:< gl-wave))
+=>
+    (set-goal gl-raid 1)
+    (set-goal gl-tc-zone 11)
+    (set-goal gl-wall-zone 7)
+)
+
+(defrule
+    (goal gl-cause 0)
     (goal gl-alert 0)
-    (up-timer-status tm-attack != timer-running)
+    (building-type-count town-center > 0)
+    (up-compare-goal gl-home-x >= 0)
+    (up-compare-goal gl-home-y >= 0)
     (up-timer-status tm-support != timer-running)
     (strategic-number sn-number-attack-groups == 0)
-    (or (soldier-count g:>= gl-wave)
-        (and (goal gl-join 1) (soldier-count >= 4)))
-    (or (goal gl-fortified 0) (or (goal gl-siege-ready 1) (timer-triggered tm-siege-wait)))
-    (or (players-building-count any-enemy > 0) (game-time >= 1000))
+    (up-timer-status tm-field != timer-running)
+    (or (not (goal gl-phase rr-idle))
+        (and (current-age >= feudal-age)
+        (and (up-timer-status tm-attack != timer-running)
+             (or (goal gl-raid 1)
+                 (or (soldier-count g:>= gl-wave) (and (goal gl-join 1) (soldier-count >= 4)))))))
 =>
-    (set-goal gl-launch 1)
-    (up-find-player enemy find-closest gl-target)
-    (set-strategic-number sn-target-player-number 0)
+    (enable-timer tm-field 3)
+    (set-goal gl-field-tick 1)
+    (set-goal gl-front 0)
+    (set-goal gl-filtered 0)
+    (set-goal gl-enemy 0)
+    (set-goal gl-engines 0)
+    (set-goal gl-cover 0)
+    (set-goal gl-second-foe 0)
 )
 
 (defrule
-    (goal gl-launch 1)
+    (goal gl-field-tick 1)
+    (goal gl-raid 1)
+=>
+    (enable-timer tm-field 2)
+)
+
+(defrule
+    (goal gl-field-tick 1)
+    (goal gl-phase rr-idle)
+=>
+    (up-find-player enemy find-closest gl-target)
+    (up-modify-goal gl-joint g:= gl-join)
+    (set-goal gl-bypass 0)
+)
+
+; find-closest needs a building. A worker can be spotted before the first camp.
+(defrule
+    (goal gl-field-tick 1)
+    (goal gl-phase rr-idle)
+    (goal gl-map rr-arabia)
+    (or (up-compare-goal gl-target < 1) (up-compare-goal gl-target > 8))
+=>
+    (up-find-player enemy 3 gl-target)
+)
+
+(defrule
+    (goal gl-field-tick 1)
+    (goal gl-phase rr-idle)
     (goal gl-join 1)
     (up-compare-goal gl-ally-target >= 1)
     (up-compare-goal gl-ally-target <= 8)
@@ -57,7 +96,8 @@
 )
 
 (defrule
-    (goal gl-launch 1)
+    (goal gl-field-tick 1)
+    (goal gl-phase rr-idle)
     (goal gl-join 1)
     (up-compare-goal gl-ally-target >= 1)
     (up-compare-goal gl-ally-target <= 8)
@@ -68,113 +108,444 @@
 )
 
 (defrule
-    (goal gl-launch 1)
+    (goal gl-field-tick 1)
     (up-compare-goal gl-target >= 1)
     (up-compare-goal gl-target <= 8)
 =>
+    (up-modify-sn sn-focus-player-number g:= gl-target)
     (up-modify-sn sn-target-player-number g:= gl-target)
+    (set-goal gl-field-tick 2)
 )
 
 (defrule
-    (goal gl-launch 1)
-    (goal gl-join 0)
-    (up-players-in-game ally >= 2)
+    (goal gl-field-tick 2)
+    (or (not (player-in-game focus-player)) (not (players-stance focus-player enemy)))
 =>
-    (set-goal gl-message rr-push)
-    (enable-timer tm-call 20)
+    (set-goal gl-field-tick 1)
 )
 
 (defrule
-    (goal gl-launch 1)
+    (goal gl-field-tick 1)
+    (goal gl-phase rr-idle)
+    (not (goal gl-map rr-arabia))
+    (up-timer-status tm-scout != timer-running)
 =>
-    (up-get-fact rr-fact-soldiers 0 gl-regroup-at)
-    (up-modify-goal gl-regroup-at c:z/ 2)
-    (attack-now)
-    (up-log-data 0 "RR:P%d:ATTACK" g: gl-seat)
-    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
-    (up-log-data 0 "RR:TARGET=%d" s: sn-target-player-number)
-    (up-log-data 0 "RR:SIEGE=%d" g: gl-siege-ready)
-    (enable-timer tm-attack 40)
-    (set-goal gl-launch 0)
+    (up-send-scout rr-explorers rr-scout-opposite)
+    (enable-timer tm-scout 25)
+    (up-get-point rr-opposite gl-rally-x)
+    (set-goal gl-field-tick 4)
+)
+
+(defrule
+    (goal gl-field-tick 1)
+    (not (goal gl-phase rr-idle))
+=>
+    (set-goal gl-cause 6)
+)
+
+; Prefer recently sighted workers, then their dropsites, then other buildings.
+(defrule
+    (goal gl-field-tick 2)
+    (goal gl-phase rr-idle)
+=>
+    (up-full-reset-search)
+    (up-set-target-point gl-home-x)
+)
+
+; Do not select the same empty camp, failed approach or ambush every cycle.
+(defrule
+    (goal gl-field-tick 2)
+    (goal gl-phase rr-idle)
+    (goal gl-raid 1)
+    (up-timer-status tm-avoid == timer-running)
+    (up-compare-goal gl-avoid-foe g:== gl-target)
+=>
+    (up-set-target-point gl-block-x)
+    (up-filter-distance c: 14 c: -1)
+)
+
+(defrule
+    (goal gl-field-tick 2)
+    (goal gl-phase rr-idle)
+=>
+    (up-find-remote c: villager-class c: 12)
+    (up-remove-objects search-remote object-data-garrisoned > 0)
+    (up-get-search-state gl-local-count)
+)
+
+(defrule
+    (goal gl-field-tick 2)
+    (goal gl-phase rr-idle)
+    (goal gl-remote-count 0)
+=>
+    (up-find-remote c: lumber-camp c: 3)
+    (up-find-remote c: mining-camp c: 3)
+    (up-find-remote c: mill c: 3)
+    (up-find-remote c: rr-folwark c: 3)
+    (up-find-remote c: rr-settlement c: 3)
+    (up-find-remote c: mule-cart c: 3)
+    (up-get-search-state gl-local-count)
+)
+
+(defrule
+    (goal gl-field-tick 2)
+    (goal gl-phase rr-idle)
+    (up-compare-goal gl-remote-count > 0)
+=>
+    (set-goal gl-economic 1)
+)
+
+(defrule
+    (goal gl-field-tick 2)
+    (goal gl-phase rr-idle)
+    (goal gl-remote-count 0)
+    (goal gl-raid 0)
+=>
+    (up-find-remote c: rr-buildings c: 16)
+    (up-find-remote c: rr-towers c: 3)
+    (up-find-remote c: gate-class c: 2)
+    (up-get-search-state gl-local-count)
+)
+
+(defrule
+    (goal gl-field-tick 2)
+    (goal gl-phase rr-idle)
+    (goal gl-remote-count 0)
+    (not (goal gl-map rr-arabia))
+    (up-timer-status tm-scout != timer-running)
+=>
+    (up-send-scout rr-explorers rr-scout-enemy)
+    (enable-timer tm-scout 25)
+    (up-get-point rr-opposite gl-rally-x)
+    (set-goal gl-field-tick 4)
+)
+
+(defrule
+    (goal gl-field-tick 2)
+    (goal gl-phase rr-idle)
+    (up-compare-goal gl-remote-count > 0)
+=>
+    (up-set-target-point gl-home-x)
+    (up-clean-search search-remote rr-object-distance rr-search-ascending)
+    (up-set-target-object search-remote c: 0)
+    (up-get-point position-object gl-mark-x)
+    (set-goal gl-phase rr-probe)
     (set-goal gl-join 0)
     (set-goal gl-ally-target 0)
     (disable-timer tm-join)
+    (enable-timer tm-siege-wait 80)
+    (disable-timer tm-probe)
 )
 
-; Sample one archer group. Leave melee orders and out-of-range units alone.
 (defrule
-    (up-timer-status tm-volley != timer-running)
-    (up-timer-status tm-support != timer-running)
-    (up-compare-goal gl-regroup-at > 0)
-    (goal gl-alert 0)
-    (not (enemy-buildings-in-town))
-    (strategic-number sn-target-player-number > 0)
-    (player-in-game target-player)
-    (players-stance target-player enemy)
-    (unit-type-count archer-line >= 3)
+    (goal gl-field-tick 2)
+    (goal gl-phase rr-probe)
+    (or (up-compare-goal gl-mark-x < 0) (up-compare-goal gl-mark-y < 0))
 =>
-    (up-modify-sn sn-focus-player-number s:= sn-target-player-number)
+    (set-goal gl-cause 6)
+)
+
+; Sample the objective during reconnaissance. Once moving, inspect the front,
+; not every fort ever seen by another player.
+(defrule
+    (goal gl-field-tick 2)
+    (goal gl-phase rr-probe)
+    (goal gl-cause 0)
+=>
+    (up-copy-point gl-check-x gl-mark-x)
+    (set-goal gl-field-tick 3)
+)
+
+(defrule
+    (goal gl-field-tick 2)
+    (up-compare-goal gl-phase >= rr-form)
+=>
     (up-full-reset-search)
-    (up-find-local c: archer-line c: 6)
+    (up-set-group search-local c: rr-company)
+    (up-remove-objects search-local rr-owner g:!= gl-seat)
     (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-set-target-point gl-mark-x)
+    (up-clean-search search-local rr-object-distance rr-search-ascending)
     (up-get-search-state gl-local-count)
-    (set-goal gl-volley 1)
-    (enable-timer tm-volley 3)
+    (up-modify-goal gl-strength g:= gl-local-count)
+    (up-modify-goal gl-front g:= gl-local-count)
+    (up-modify-goal gl-limit g:= gl-strength)
+    (up-modify-goal gl-limit c:z/ 4)
 )
 
 (defrule
-    (goal gl-volley 1)
-    (up-compare-goal gl-local-count > 0)
+    (goal gl-field-tick 2)
+    (up-compare-goal gl-phase >= rr-form)
+    (up-compare-goal gl-strength g:<= gl-regroup-at)
 =>
-    (up-set-target-object search-local c: 0)
-    (up-get-object-data object-data-range gl-range)
-    (up-get-point position-object gl-volley-x)
-    (up-set-target-point gl-volley-x)
-    (up-filter-distance c: -1 g: gl-range)
-    (up-find-remote c: monk c: 2)
-    (up-find-remote c: archery-class c: 5)
-    (up-find-remote c: infantry-class c: 5)
-    (up-find-remote c: villager-class c: 4)
-    (up-remove-objects search-remote object-data-garrisoned > 0)
-    (up-clean-search search-remote object-data-hitpoints search-order-asc)
+    (set-goal gl-cause 1)
+)
+
+; The front quartile is less sensitive to a single stray scout than index zero.
+(defrule
+    (goal gl-field-tick 2)
+    (up-compare-goal gl-phase >= rr-form)
+    (goal gl-cause 0)
+    (up-set-target-object search-local g: gl-limit)
+=>
+    (up-get-point position-object gl-head-x)
+    (up-set-target-point gl-head-x)
+    (up-remove-objects search-local rr-object-distance > 9)
+    (up-get-search-state gl-local-count)
+    (up-modify-goal gl-front g:= gl-local-count)
+    (up-copy-point gl-check-x gl-head-x)
+    (set-goal gl-field-tick 3)
+)
+
+(defrule
+    (goal gl-field-tick 3)
+    (goal gl-guarded 1)
+=>
+    (up-copy-point gl-check-x gl-block-x)
+)
+
+(defrule
+    (goal gl-field-tick 3)
+=>
+    (up-full-reset-search)
+    (up-set-target-point gl-check-x)
+    (up-filter-distance c: -1 c: 14)
+    (up-find-remote c: castle c: 3)
+    (up-find-remote c: rr-towers c: 4)
+    (up-filter-distance c: -1 g: gl-tc-zone)
+    (up-find-remote c: town-center c: 3)
+    (up-filter-distance c: -1 g: gl-wall-zone)
+    (up-find-remote c: gate-class c: 2)
     (up-get-search-state gl-local-count)
 )
 
 (defrule
-    (goal gl-volley 1)
+    (goal gl-field-tick 3)
+    (goal gl-remote-count 0)
+=>
+    (up-find-remote c: wall-class c: 6)
+    (up-reset-search 0 0 1 0)
+    (up-filter-status c: 2 c: 1)
+    (up-find-status-remote c: wall-class c: 6)
+    (up-clean-search search-remote rr-search-index 0)
+    (up-get-search-state gl-local-count)
+    (up-modify-goal gl-remote-count c:- 2)
+)
+
+(defrule
+    (goal gl-field-tick 3)
+    (up-compare-goal gl-remote-count <= 0)
+=>
+    (set-goal gl-guarded 0)
+)
+
+(defrule
+    (goal gl-field-tick 3)
     (up-compare-goal gl-remote-count > 0)
 =>
+    (up-clean-search search-remote rr-object-distance rr-search-ascending)
     (up-set-target-object search-remote c: 0)
-    (up-get-point position-object gl-volley-x)
-    (up-set-target-point gl-volley-x)
-    (up-remove-objects search-local object-data-distance g:> gl-range)
-    (set-goal gl-volley 2)
+    (up-get-point position-object gl-block-x)
+    (set-goal gl-fortified 1)
 )
 
 (defrule
-    (goal gl-volley 2)
-    (up-object-data object-data-hitpoints <= 6)
+    (goal gl-field-tick 3)
+    (goal gl-phase rr-probe)
+    (goal gl-raid 1)
+    (up-compare-goal gl-remote-count > 0)
+    (or (up-object-data rr-base-type == 109)
+        (or (up-object-data 2 == 927) (up-object-data 2 == 939)))
 =>
-    (up-remove-objects search-local object-data-index >= 2)
+    (set-goal gl-detour 12)
 )
 
 (defrule
-    (goal gl-volley 2)
+    (goal gl-field-tick 3)
+    (up-compare-goal gl-remote-count > 0)
+    (goal gl-guarded 0)
 =>
+    (set-goal gl-guarded 1)
+    (up-log-data 0 "RR:P%d:FORTIFIED" g: gl-seat)
+    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
+)
+
+; An exposed second economy is preferable to a protected entrance. Probe
+; that route afresh instead of trusting a single safe-looking destination.
+(defrule
+    (goal gl-field-tick 3)
+    (goal gl-phase rr-probe)
+    (goal gl-bypass 0)
+    (or (goal gl-guarded 1)
+        (and (goal gl-raid 0) (and (up-timer-status tm-avoid == timer-running)
+             (up-compare-goal gl-avoid-foe g:== gl-target))))
+=>
+    (set-goal gl-bypass 1)
+    (up-full-reset-search)
+    (up-set-target-point gl-block-x)
+    (up-filter-distance g: gl-detour c: -1)
+    (up-find-remote c: villager-class c: 6)
+    (up-remove-objects search-remote object-data-garrisoned > 0)
+    (up-get-search-state gl-local-count)
+    (set-goal gl-field-tick 4)
+)
+
+(defrule
+    (goal gl-field-tick 4)
+    (goal gl-phase rr-probe)
+    (goal gl-remote-count 0)
+=>
+    (up-find-remote c: lumber-camp c: 4)
+    (up-find-remote c: mining-camp c: 4)
+    (up-find-remote c: mill c: 3)
+    (up-find-remote c: rr-folwark c: 3)
+    (up-find-remote c: rr-settlement c: 3)
+    (up-find-remote c: mule-cart c: 3)
     (up-get-search-state gl-local-count)
 )
 
 (defrule
-    (goal gl-volley 2)
-    (up-compare-goal gl-local-count > 0)
+    (goal gl-field-tick 4)
+    (goal gl-phase rr-probe)
+    (up-compare-goal gl-remote-count > 0)
 =>
-    (up-set-target-object search-remote c: 0)
-    (up-target-objects 1 action-default -1 -1)
+    (up-set-target-point gl-home-x)
+    (up-clean-search search-remote rr-object-distance rr-search-ascending)
 )
 
 (defrule
-    (up-compare-goal gl-volley > 0)
+    (goal gl-field-tick 4)
+    (goal gl-phase rr-probe)
+    (up-compare-goal gl-remote-count > 0)
+    (up-set-target-object search-remote c: 0)
+=>
+    (up-get-point position-object gl-alternate-x)
+    (up-copy-point gl-check-x gl-alternate-x)
+    (up-lerp-tiles gl-check-x gl-home-x c: 15)
+    (up-bound-point gl-check-x gl-check-x)
+    ; Reject a safe endpoint whose approach would run through the original fort.
+    (up-get-point-distance gl-home-x gl-block-x gl-limit)
+    (up-get-point-distance gl-home-x gl-alternate-x gl-strength)
+    (up-modify-goal gl-limit g:min gl-strength)
+    (up-copy-point gl-crossing-x gl-home-x)
+    (up-lerp-tiles gl-crossing-x gl-alternate-x g: gl-limit)
+    (up-bound-point gl-crossing-x gl-crossing-x)
+    (set-goal gl-field-tick 5)
+)
+
+(defrule
+    (goal gl-field-tick 5)
+    (up-point-explored gl-alternate-x != 0)
+    (up-point-distance gl-alternate-x gl-mark-x > 5)
+    (up-point-distance gl-check-x gl-block-x g:>= gl-detour)
+    (up-point-distance gl-crossing-x gl-block-x g:>= gl-detour)
+=>
+    (up-copy-point gl-mark-x gl-alternate-x)
+    (set-goal gl-economic 1)
+    (set-goal gl-guarded 0)
+    (disable-timer tm-probe)
+    (up-log-data 0 "RR:P%d:FLANK" g: gl-seat)
+    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
+    (up-log-data 0 "RR:X=%d" g: gl-mark-x)
+    (up-log-data 0 "RR:Y=%d" g: gl-mark-y)
+)
+
+(defrule
+    (up-compare-goal gl-field-tick >= 4)
+    (goal gl-phase rr-probe)
+=>
+    (set-goal gl-field-tick 3)
+)
+
+(defrule
+    (goal gl-field-tick 3)
+    (goal gl-phase rr-probe)
+    (goal gl-raid 1)
+    (goal gl-guarded 1)
+=>
+    (set-goal gl-cause 3)
+    (set-goal gl-field-tick 0)
+)
+
+(defrule
+    (goal gl-field-tick 3)
+    (goal gl-phase rr-probe)
+    (up-timer-status tm-probe == timer-disabled)
+=>
+    (up-copy-point gl-rally-x gl-mark-x)
+    (up-send-scout rr-explorers rr-scout-enemy)
+)
+
+(defrule
+    (goal gl-field-tick 3)
+    (goal gl-phase rr-probe)
+    (goal gl-guarded 1)
+    (up-timer-status tm-probe == timer-disabled)
+=>
+    (up-copy-point gl-rally-x gl-block-x)
+)
+
+(defrule
+    (goal gl-field-tick 3)
+    (goal gl-phase rr-probe)
+    (up-timer-status tm-probe == timer-disabled)
+=>
+    (up-get-point-distance gl-rally-x gl-home-x gl-limit)
+    (up-modify-goal gl-limit c:- 3)
+    (up-modify-goal gl-limit c:max 0)
+    (up-modify-goal gl-limit c:min 16)
+    (up-lerp-tiles gl-rally-x gl-home-x g: gl-limit)
+    (up-bound-point gl-rally-x gl-rally-x)
+    (enable-timer tm-probe 12)
+    (set-goal gl-field-tick 4)
+)
+
+(defrule
+    (goal gl-field-tick 4)
+    (goal gl-phase rr-probe)
+    (goal gl-raid 1)
+=>
+    (enable-timer tm-probe 4)
+    (enable-timer tm-siege-wait 32)
+)
+
+; If the original explorer was lost, use one available soldier, not an entire wave.
+(defrule
+    (goal gl-field-tick 4)
+    (or (goal gl-raid 0) (goal gl-phase rr-probe))
+    (up-compare-goal gl-rally-x >= 0)
+    (up-compare-goal gl-rally-y >= 0)
 =>
     (up-full-reset-search)
-    (set-goal gl-volley 0)
+    (up-find-local c: scout-cavalry-line c: 1)
+    (up-find-local c: eagle-warrior-line c: 1)
+    (up-find-local c: rr-champi-line c: 1)
+    (up-find-local c: knight-line c: 1)
+    (up-find-local c: spearman-line c: 1)
+    (up-find-local c: archer-line c: 1)
+    (up-find-local c: infantry-class c: 1)
+    (up-find-local c: cavalry-class c: 1)
+    (up-find-local c: rr-gunners c: 1)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-clean-search search-local rr-search-index 0)
+    (up-remove-objects search-local rr-search-index >= 1)
+    (up-get-search-state gl-local-count)
+    (set-goal gl-field-tick 10)
+)
+
+(defrule
+    (goal gl-field-tick 10)
+    (goal gl-phase rr-probe)
+=>
+    (up-log-data 0 "RR:P%d:PROBE" g: gl-seat)
+    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
+    (up-log-data 0 "RR:TARGET=%d" g: gl-target)
+    (up-log-data 0 "RR:GROUP=%d" g: gl-local-count)
+)
+
+(defrule
+    (goal gl-field-tick 10)
+    (up-compare-goal gl-local-count > 0)
+=>
+    (up-target-point gl-rally-x rr-move -1 2)
 )

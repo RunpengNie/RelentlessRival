@@ -1,0 +1,686 @@
+; Shared, self-contained Black Forest survey. Keep state outside either host's
+; goals, timers and search groups. The hosts consume bf-live, not a build order.
+(defconst bf-pass 601)
+(defconst bf-tick 602)
+(defconst bf-depth 603)
+(defconst bf-side 604)
+(defconst bf-home-x 605)
+(defconst bf-home-y 606)
+(defconst bf-aim-x 607)
+(defconst bf-aim-y 608)
+(defconst bf-gate-x 609)
+(defconst bf-gate-y 610)
+(defconst bf-axis-x 611)
+(defconst bf-axis-y 612)
+(defconst bf-across-x 613)
+(defconst bf-across-y 614)
+(defconst bf-entry-x 615)
+(defconst bf-entry-y 616)
+(defconst bf-exit-x 617)
+(defconst bf-exit-y 618)
+(defconst bf-left-x 619)
+(defconst bf-left-y 620)
+(defconst bf-right-x 621)
+(defconst bf-right-y 622)
+(defconst bf-gate-type 623)
+(defconst bf-wall-type 624)
+(defconst bf-live 625)
+(defconst bf-local 626)
+(defconst bf-remote 628)
+(defconst bf-seat 630)
+(defconst bf-now 631)
+(defconst bf-focus 632)
+(defconst bf-player 633)
+(defconst bf-first 634)
+(defconst bf-market-x 635)
+(defconst bf-market-y 636)
+(defconst bf-other-x 637)
+(defconst bf-other-y 638)
+(defconst bf-trip 639)
+(defconst bf-via 640)
+(defconst bf-leg 641)
+(defconst bf-safe 642)
+(defconst bf-no-escrow 643)
+(defconst bf-checks 644)
+(defconst bf-entry-cost 645)
+(defconst bf-exit-cost 646)
+(defconst bf-fan 647)
+(defconst bf-offset 648)
+(defconst bf-scan-timer 81)
+(defconst bf-gap-timer 82)
+(defconst bf-gate-timer 83)
+(defconst bf-tree 915)
+(defconst bf-distance 44)
+(defconst bf-ordered 3)
+(defconst bf-gate-along-x 792)
+(defconst bf-gate-along-y 796)
+(defconst bf-stone-along-x 487)
+(defconst bf-stone-along-y 490)
+
+(defrule
+    (true)
+=>
+    (set-goal bf-pass 0)
+    (set-goal bf-tick 0)
+    (set-goal bf-live 0)
+    (set-goal bf-depth 11)
+    (set-goal bf-side 0)
+    (set-goal bf-fan 0)
+    (set-goal bf-no-escrow 1)
+    (up-get-fact 22 0 bf-seat)
+    (disable-self)
+)
+
+(defrule
+    (or (map-type 12) (map-type 196))
+    (goal bf-tick 0)
+    (up-timer-status bf-scan-timer != timer-running)
+    (building-type-count town-center > 0)
+    (unit-type-count villager >= 6)
+=>
+    (enable-timer bf-scan-timer 5)
+    (set-goal bf-tick 1)
+    (set-goal bf-live 0)
+    (set-goal bf-safe 0)
+    (set-goal bf-player -1)
+    (set-goal bf-axis-x -1)
+    (set-goal bf-axis-y -1)
+    (up-get-point position-self bf-home-x)
+    (up-get-fact 0 0 bf-now)
+)
+
+(defrule
+    (up-compare-goal bf-tick > 0)
+=>
+    (up-modify-goal bf-focus s:= sn-focus-player-number)
+)
+
+; Search one short cross-section at a time. A direction is not a build site.
+(defrule
+    (goal bf-tick 1)
+    (goal bf-pass 0)
+    (not (town-under-attack))
+    (wood-amount >= 85)
+=>
+    (up-get-point position-center bf-aim-x)
+    (up-find-player enemy find-closest bf-player)
+)
+
+(defrule
+    (goal bf-tick 1)
+    (goal bf-pass 0)
+    (up-compare-goal bf-player >= 1)
+    (up-compare-goal bf-player <= 8)
+=>
+    (up-modify-sn sn-focus-player-number g:= bf-player)
+    (up-get-point 11 bf-axis-x)
+)
+
+(defrule
+    (goal bf-tick 1)
+    (goal bf-pass 0)
+    (up-compare-goal bf-axis-x >= 0)
+    (up-compare-goal bf-axis-y >= 0)
+=>
+    (up-copy-point bf-aim-x bf-axis-x)
+)
+
+(defrule
+    (goal bf-tick 1)
+    (goal bf-pass 0)
+    (not (town-under-attack))
+    (wood-amount >= 85)
+    (up-compare-goal bf-home-x >= 0)
+    (up-compare-goal bf-home-y >= 0)
+    (up-compare-goal bf-aim-x >= 0)
+    (up-compare-goal bf-aim-y >= 0)
+    (up-point-distance bf-home-x bf-aim-x >= 10)
+=>
+    (up-copy-point bf-gate-x bf-home-x)
+    (up-lerp-tiles bf-gate-x bf-aim-x g: bf-depth)
+    (up-copy-point bf-axis-x bf-gate-x)
+    (up-add-point bf-axis-x bf-home-x c: -1)
+    (up-modify-goal bf-axis-x g:* bf-axis-x)
+    (up-modify-goal bf-axis-y g:* bf-axis-y)
+    (set-goal bf-across-x 1)
+    (set-goal bf-across-y 0)
+    (set-goal bf-gate-type bf-gate-along-x)
+    (set-goal bf-wall-type palisade-wall)
+    (set-goal bf-pass 1)
+)
+
+(defrule
+    (goal bf-pass 1)
+    (up-compare-goal bf-axis-x g:> bf-axis-y)
+=>
+    (set-goal bf-across-x 0)
+    (set-goal bf-across-y 1)
+    (set-goal bf-gate-type bf-gate-along-y)
+)
+
+; The road out of the base can turn before it meets the center line.
+; After the three straight rays, probe each diagonal and rotate the cross-section.
+(defrule
+    (goal bf-pass 1)
+    (not (goal bf-fan 0))
+=>
+    (up-copy-point bf-gate-x bf-home-x)
+    (up-modify-goal bf-offset g:= bf-depth)
+    (up-modify-goal bf-offset g:* bf-fan)
+    (up-add-point bf-gate-x bf-across-x g: bf-offset)
+    (set-goal bf-axis-x 1)
+    (set-goal bf-axis-y 1)
+    (up-add-point bf-axis-x bf-across-x c: -1)
+    (up-copy-point bf-across-x bf-axis-x)
+    (set-goal bf-gate-type bf-gate-along-x)
+)
+
+(defrule
+    (goal bf-pass 1)
+    (not (goal bf-fan 0))
+    (goal bf-across-y 1)
+=>
+    (set-goal bf-gate-type bf-gate-along-y)
+)
+
+(defrule
+    (goal bf-pass 1)
+    (not (goal bf-fan 0))
+    (up-compare-goal bf-aim-x g:< bf-home-x)
+=>
+    (up-modify-goal bf-axis-x c:* -1)
+)
+
+(defrule
+    (goal bf-pass 1)
+    (not (goal bf-fan 0))
+    (up-compare-goal bf-aim-y g:< bf-home-y)
+=>
+    (up-modify-goal bf-axis-y c:* -1)
+)
+
+(defrule
+    (goal bf-pass 1)
+    (not (goal bf-fan 0))
+=>
+    (up-add-point bf-gate-x bf-axis-x g: bf-depth)
+)
+
+(defrule
+    (goal bf-pass 1)
+=>
+    (up-add-point bf-gate-x bf-across-x g: bf-side)
+    (up-bound-point bf-gate-x bf-gate-x)
+    (up-copy-point bf-entry-x bf-gate-x)
+    (up-copy-point bf-exit-x bf-gate-x)
+    (up-lerp-tiles bf-entry-x bf-home-x c: 3)
+    (up-lerp-tiles bf-exit-x bf-home-x c: -3)
+    (up-bound-point bf-exit-x bf-exit-x)
+    (up-modify-goal bf-depth c:+ 3)
+    (up-full-reset-search)
+    (up-set-target-point bf-home-x)
+    (up-filter-distance c: -1 c: 18)
+    (up-find-local c: villager-class c: 20)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-set-target-point bf-gate-x)
+    (up-clean-search search-local bf-distance 1)
+)
+
+(defrule
+    (goal bf-pass 1)
+    (goal bf-fan 1)
+    (up-compare-goal bf-depth > 31)
+=>
+    (set-goal bf-depth 11)
+    (set-goal bf-fan 0)
+)
+
+(defrule
+    (goal bf-pass 1)
+    (goal bf-fan -1)
+    (up-compare-goal bf-depth > 31)
+=>
+    (set-goal bf-depth 16)
+    (set-goal bf-fan 1)
+)
+
+(defrule
+    (goal bf-pass 1)
+    (goal bf-fan 0)
+    (goal bf-side -4)
+    (up-compare-goal bf-depth > 26)
+=>
+    (set-goal bf-depth 16)
+    (set-goal bf-side 0)
+    (set-goal bf-fan -1)
+)
+
+(defrule
+    (goal bf-pass 1)
+    (goal bf-fan 0)
+    (up-compare-goal bf-depth > 26)
+=>
+    (set-goal bf-depth 11)
+    (up-modify-goal bf-side c:+ 4)
+)
+
+(defrule
+    (up-compare-goal bf-side > 4)
+=>
+    (set-goal bf-side -4)
+)
+
+(defrule
+    (goal bf-pass 1)
+    (up-point-explored bf-gate-x != 0)
+    (up-point-explored bf-entry-x != 0)
+    (up-point-explored bf-exit-x != 0)
+    (up-set-target-object search-local c: 0)
+    (up-path-distance bf-gate-x 1 <= 46)
+    (up-path-distance bf-entry-x 1 <= 46)
+    (up-path-distance bf-exit-x 1 <= 50)
+    (up-can-build-line bf-no-escrow bf-gate-x g: bf-gate-type)
+=>
+    (up-copy-point bf-left-x bf-gate-x)
+    (up-copy-point bf-right-x bf-gate-x)
+    (up-add-point bf-left-x bf-across-x c: -3)
+    (up-add-point bf-right-x bf-across-x c: 3)
+    (up-bound-point bf-left-x bf-left-x)
+    (up-bound-point bf-right-x bf-right-x)
+    (set-goal bf-pass 2)
+    (enable-timer bf-gap-timer 30)
+)
+
+(defrule
+    (goal bf-pass 1)
+=>
+    (set-goal bf-pass 0)
+)
+
+(defrule
+    (goal bf-tick 1)
+    (goal bf-pass 2)
+    (or (timer-triggered bf-gap-timer)
+        (or (up-point-distance bf-left-x bf-gate-x < 3)
+        (or (up-point-distance bf-right-x bf-gate-x < 3)
+        (or (up-point-distance bf-left-x bf-gate-x > 7)
+        (or (up-point-distance bf-right-x bf-gate-x > 7)
+        (or (up-point-explored bf-left-x == 0) (up-point-explored bf-right-x == 0)))))))
+=>
+    (set-goal bf-pass 0)
+)
+
+(defrule
+    (goal bf-tick 1)
+    (goal bf-pass 2)
+    (up-point-contains bf-left-x c: bf-tree)
+    (up-point-contains bf-right-x c: bf-tree)
+=>
+    (set-goal bf-pass 3)
+)
+
+(defrule
+    (goal bf-tick 1)
+    (goal bf-pass 2)
+    (not (up-point-contains bf-left-x c: bf-tree))
+=>
+    (up-add-point bf-left-x bf-across-x c: -1)
+    (up-bound-point bf-left-x bf-left-x)
+)
+
+(defrule
+    (goal bf-tick 1)
+    (goal bf-pass 2)
+    (not (up-point-contains bf-right-x c: bf-tree))
+=>
+    (up-add-point bf-right-x bf-across-x c: 1)
+    (up-bound-point bf-right-x bf-right-x)
+)
+
+; Test all live allies, one per rule pass. Check both traffic near the gap and
+; the distance via the gap between the nearest pair of trading markets.
+(defrule
+    (goal bf-tick 1)
+    (up-compare-goal bf-pass >= 3)
+=>
+    (set-goal bf-tick 3)
+    (set-goal bf-safe 1)
+    (set-goal bf-market-x -1)
+    (up-full-reset-search)
+    (up-set-target-point bf-gate-x)
+    (up-find-local c: market c: 16)
+    (up-clean-search search-local bf-distance 1)
+)
+
+(defrule
+    (goal bf-tick 3)
+    (up-set-target-object search-local c: 0)
+=>
+    (up-get-point position-object bf-market-x)
+)
+
+(defrule
+    (goal bf-tick 3)
+    (up-players-in-game ally >= 2)
+=>
+    (up-find-player ally bf-ordered bf-player)
+    (up-modify-goal bf-first g:= bf-player)
+    (set-goal bf-checks 8)
+    (set-goal bf-tick 2)
+)
+
+(defrule
+    (goal bf-tick 2)
+    (or (up-compare-goal bf-player < 1) (up-compare-goal bf-player > 8))
+=>
+    (set-goal bf-safe 0)
+    (set-goal bf-tick 3)
+)
+
+(defrule
+    (goal bf-tick 2)
+    (up-compare-goal bf-player g:!= bf-seat)
+=>
+    (up-modify-sn sn-focus-player-number g:= bf-player)
+)
+
+(defrule
+    (goal bf-tick 2)
+    (up-compare-goal bf-player g:!= bf-seat)
+    (or (not (player-in-game focus-player)) (not (players-stance focus-player ally)))
+=>
+    (set-goal bf-safe 0)
+    (set-goal bf-tick 3)
+)
+
+(defrule
+    (goal bf-tick 2)
+    (up-compare-goal bf-player g:!= bf-seat)
+=>
+    (up-full-reset-search)
+    (up-set-target-point bf-gate-x)
+    (up-filter-distance c: -1 c: 10)
+    (up-find-remote c: trade-cart c: 1)
+    (up-find-remote c: market c: 1)
+    (up-get-search-state bf-local)
+)
+
+(defrule
+    (goal bf-tick 2)
+    (up-compare-goal bf-player g:!= bf-seat)
+    (up-compare-goal bf-remote > 0)
+=>
+    (set-goal bf-safe 0)
+)
+
+(defrule
+    (goal bf-tick 2)
+    (goal bf-safe 1)
+    (up-compare-goal bf-player g:!= bf-seat)
+    (up-compare-goal bf-market-x >= 0)
+=>
+    (up-full-reset-search)
+    (up-set-target-point bf-gate-x)
+    (up-find-remote c: market c: 16)
+    (up-clean-search search-remote bf-distance 1)
+    (up-get-search-state bf-local)
+)
+
+(defrule
+    (goal bf-tick 2)
+    (goal bf-safe 1)
+    (up-compare-goal bf-player g:!= bf-seat)
+    (up-compare-goal bf-market-x >= 0)
+    (up-compare-goal bf-remote > 0)
+    (up-set-target-object search-remote c: 0)
+=>
+    (up-get-point position-object bf-other-x)
+    (up-get-point-distance bf-market-x bf-other-x bf-trip)
+    (up-get-point-distance bf-market-x bf-gate-x bf-via)
+    (up-get-point-distance bf-other-x bf-gate-x bf-leg)
+    (up-modify-goal bf-trip c:+ 2)
+    (up-modify-goal bf-via g:+ bf-leg)
+)
+
+(defrule
+    (goal bf-tick 2)
+    (goal bf-safe 1)
+    (up-compare-goal bf-player g:!= bf-seat)
+    (up-compare-goal bf-market-x >= 0)
+    (up-compare-goal bf-remote > 0)
+    (up-compare-goal bf-via g:<= bf-trip)
+=>
+    (set-goal bf-safe 0)
+)
+
+(defrule
+    (goal bf-tick 2)
+=>
+    (up-find-next-player ally bf-ordered bf-player)
+    (up-modify-goal bf-checks c:- 1)
+)
+
+; An ally can resign in the middle of the scan. Never wait on a vanished slot.
+(defrule
+    (goal bf-tick 2)
+    (goal bf-checks 0)
+    (up-compare-goal bf-player g:!= bf-first)
+=>
+    (set-goal bf-safe 0)
+)
+
+(defrule
+    (goal bf-tick 2)
+    (or (goal bf-safe 0) (up-compare-goal bf-player g:== bf-first))
+=>
+    (set-goal bf-tick 3)
+)
+
+; A foundation is not a passage. Recheck the completed local gate every time.
+(defrule
+    (goal bf-tick 3)
+    (up-compare-goal bf-pass >= 4)
+=>
+    (up-full-reset-search)
+    (up-set-target-point bf-gate-x)
+    (up-filter-distance c: -1 c: 1)
+    (up-find-local c: gate-class c: 1)
+    (up-get-search-state bf-local)
+)
+
+(defrule
+    (goal bf-tick 3)
+    (up-compare-goal bf-pass >= 4)
+    (goal bf-local 0)
+    (or (goal bf-pass 5) (timer-triggered bf-gate-timer))
+    (up-pending-objects g: bf-gate-type == 0)
+=>
+    (set-goal bf-pass 0)
+)
+
+(defrule
+    (goal bf-tick 3)
+    (up-compare-goal bf-pass >= 4)
+    (up-compare-goal bf-local > 0)
+=>
+    (set-goal bf-live 1)
+)
+
+(defrule
+    (goal bf-pass 4)
+    (goal bf-live 1)
+=>
+    (up-add-point bf-left-x bf-across-x c: 1)
+    (up-add-point bf-right-x bf-across-x c: -1)
+    (set-goal bf-pass 5)
+    (up-log-data 0 "RR:P%d:GATEREADY" g: bf-seat)
+    (up-log-data 0 "RR:SEC=%d" g: bf-now)
+    (up-log-data 0 "RR:X=%d" g: bf-gate-x)
+    (up-log-data 0 "RR:Y=%d" g: bf-gate-y)
+)
+
+(defrule
+    (goal bf-tick 3)
+    (goal bf-safe 1)
+    (or (goal bf-pass 3) (goal bf-live 1))
+    (building-type-count town-center > 0)
+    (not (town-under-attack))
+    (up-enemy-units-in-town < 3)
+=>
+    (up-full-reset-search)
+    (up-set-target-point bf-gate-x)
+    (up-filter-distance c: -1 c: 10)
+    (up-find-local c: market c: 1)
+    (up-find-local c: trade-cart c: 1)
+    (up-get-search-state bf-local)
+    (up-full-reset-search)
+    (up-set-target-point bf-home-x)
+    (up-filter-distance c: -1 c: 18)
+    (up-find-local c: villager-class c: 20)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-set-target-point bf-gate-x)
+    (up-clean-search search-local bf-distance 1)
+    (set-goal bf-tick 4)
+)
+
+(defrule
+    (goal bf-tick 4)
+    (goal bf-local 0)
+    (up-set-target-object search-local c: 0)
+=>
+    (up-get-path-distance bf-entry-x 1 bf-entry-cost)
+    (up-get-path-distance bf-exit-x 1 bf-exit-cost)
+    (up-modify-goal bf-leg g:= bf-exit-cost)
+    (up-modify-goal bf-leg g:- bf-entry-cost)
+    (set-goal bf-tick 6)
+)
+
+; Both tiles can be reachable via a long detour round the forest. They are
+; only six tiles apart across a usable gate.
+(defrule
+    (goal bf-tick 6)
+    (up-compare-goal bf-entry-cost <= 46)
+    (up-compare-goal bf-exit-cost <= 50)
+    (up-compare-goal bf-leg >= -10)
+    (up-compare-goal bf-leg <= 10)
+=>
+    (set-goal bf-tick 5)
+)
+
+(defrule
+    (goal bf-tick 5)
+    (goal bf-pass 3)
+    (current-age >= feudal-age)
+    (stone-amount >= 200)
+    (goal bf-across-x 1)
+    (up-can-build-line bf-no-escrow bf-gate-x c: bf-stone-along-x)
+=>
+    (set-goal bf-gate-type bf-stone-along-x)
+    (set-goal bf-wall-type stone-wall)
+)
+
+(defrule
+    (goal bf-tick 5)
+    (goal bf-pass 3)
+    (current-age >= feudal-age)
+    (stone-amount >= 200)
+    (goal bf-across-y 1)
+    (up-can-build-line bf-no-escrow bf-gate-x c: bf-stone-along-y)
+=>
+    (set-goal bf-gate-type bf-stone-along-y)
+    (set-goal bf-wall-type stone-wall)
+)
+
+(defrule
+    (goal bf-tick 5)
+    (goal bf-pass 3)
+    (up-point-contains bf-left-x c: bf-tree)
+    (up-point-contains bf-right-x c: bf-tree)
+    (up-pending-objects g: bf-gate-type == 0)
+    (up-can-build-line bf-no-escrow bf-gate-x g: bf-gate-type)
+=>
+    (up-build-line bf-gate-x bf-gate-x g: bf-gate-type)
+    (enable-timer bf-gate-timer 95)
+    (set-goal bf-pass 4)
+    (up-log-data 0 "RR:P%d:GATE" g: bf-seat)
+    (up-log-data 0 "RR:SEC=%d" g: bf-now)
+    (up-log-data 0 "RR:TYPE=%d" g: bf-gate-type)
+    (up-log-data 0 "RR:X=%d" g: bf-gate-x)
+    (up-log-data 0 "RR:Y=%d" g: bf-gate-y)
+)
+
+; Advance from trees toward the ends of the gate, never through its center.
+(defrule
+    (goal bf-tick 5)
+    (goal bf-live 1)
+    (up-point-distance bf-left-x bf-gate-x > 1)
+    (up-point-explored bf-left-x != 0)
+    (up-point-contains bf-left-x c: wall-class)
+=>
+    (up-add-point bf-left-x bf-across-x c: 1)
+)
+
+(defrule
+    (goal bf-tick 5)
+    (goal bf-live 1)
+    (up-point-distance bf-right-x bf-gate-x > 1)
+    (up-point-explored bf-right-x != 0)
+    (up-point-contains bf-right-x c: wall-class)
+=>
+    (up-add-point bf-right-x bf-across-x c: -1)
+)
+
+(defrule
+    (goal bf-tick 5)
+    (goal bf-live 1)
+    (up-point-distance bf-left-x bf-gate-x > 1)
+    (up-point-explored bf-left-x != 0)
+    (not (up-point-contains bf-left-x c: gate-class))
+    (up-pending-objects g: bf-wall-type == 0)
+    (up-can-build-line bf-no-escrow bf-left-x g: bf-wall-type)
+=>
+    (up-build-line bf-left-x bf-left-x g: bf-wall-type)
+    (up-log-data 0 "RR:P%d:WALL" g: bf-seat)
+    (up-log-data 0 "RR:SEC=%d" g: bf-now)
+    (up-log-data 0 "RR:TYPE=%d" g: bf-wall-type)
+    (up-log-data 0 "RR:X=%d" g: bf-left-x)
+    (up-log-data 0 "RR:Y=%d" g: bf-left-y)
+)
+
+(defrule
+    (goal bf-tick 5)
+    (goal bf-live 1)
+    (up-point-distance bf-right-x bf-gate-x > 1)
+    (up-point-explored bf-right-x != 0)
+    (not (up-point-contains bf-right-x c: gate-class))
+    (up-pending-objects g: bf-wall-type == 0)
+    (up-can-build-line bf-no-escrow bf-right-x g: bf-wall-type)
+=>
+    (up-build-line bf-right-x bf-right-x g: bf-wall-type)
+    (up-log-data 0 "RR:P%d:WALL" g: bf-seat)
+    (up-log-data 0 "RR:SEC=%d" g: bf-now)
+    (up-log-data 0 "RR:TYPE=%d" g: bf-wall-type)
+    (up-log-data 0 "RR:X=%d" g: bf-right-x)
+    (up-log-data 0 "RR:Y=%d" g: bf-right-y)
+)
+
+(defrule
+    (up-compare-goal bf-tick >= 3)
+    (goal bf-pass 3)
+=>
+    (set-goal bf-pass 0)
+)
+
+(defrule
+    (up-compare-goal bf-tick > 0)
+=>
+    (up-full-reset-search)
+    (up-modify-sn sn-focus-player-number g:= bf-focus)
+)
+
+(defrule
+    (up-compare-goal bf-tick > 0)
+    (not (goal bf-tick 2))
+=>
+    (set-goal bf-tick 0)
+)

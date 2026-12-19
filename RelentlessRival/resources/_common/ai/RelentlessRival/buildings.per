@@ -88,10 +88,24 @@
 
 (defrule
     (building-type-count town-center > 0)
+    (or (goal gl-market-reserve 1)
+        (or (goal gl-saving 1) (or (current-age >= castle-age) (wood-amount >= 450))))
+    (building-type-count-total market == 0)
+    (up-pending-objects c: market == 0)
+    (can-build market)
+=>
+    (build market)
+)
+
+(defrule
+    (building-type-count town-center > 0)
     (current-age >= feudal-age)
     (or (goal gl-saving 0) (goal gl-alert 1))
-    (or (goal gl-prefer-stable 1)
-        (or (goal gl-vs-horses 1) (up-timer-status tm-skirmishers == timer-running)))
+    (or (and (goal gl-light-screen 1) (goal gl-expand 0))
+        (or (goal gl-stable-plan 1) (or (goal gl-yard stable)
+            (and (not (goal gl-plan rr-pike-gun))
+                 (or (and (goal gl-vs-horses 1) (unit-available camel-line))
+                     (up-timer-status tm-skirmishers == timer-running))))))
     (building-type-count-total stable == 0)
     (up-pending-objects c: stable == 0)
     (can-build stable)
@@ -103,8 +117,8 @@
     (building-type-count town-center > 0)
     (current-age >= feudal-age)
     (or (goal gl-saving 0) (or (goal gl-alert 1) (not (building-available market))))
-    (or (goal gl-vs-ranged 1)
-        (or (goal gl-main archer-line) (current-age >= castle-age)))
+    (or (goal gl-vs-ranged 1) (or (goal gl-yard archery-range)
+        (or (goal gl-yard barracks) (current-age >= castle-age))))
     (building-type-count-total archery-range == 0)
     (up-pending-objects c: archery-range == 0)
     (can-build archery-range)
@@ -114,6 +128,8 @@
 
 (defrule
     (building-type-count town-center > 0)
+    (or (goal gl-opening 0) (wood-amount >= 325))
+    (or (goal gl-market-reserve 0) (wood-amount >= 325))
     (building-type-count-total blacksmith == 0)
     (up-pending-objects c: blacksmith == 0)
     (can-build blacksmith)
@@ -123,29 +139,23 @@
 
 (defrule
     (building-type-count town-center > 0)
-    (or (goal gl-saving 1) (or (current-age >= castle-age) (wood-amount >= 450)))
-    (building-type-count-total market == 0)
-    (up-pending-objects c: market == 0)
-    (can-build market)
+    (current-age >= castle-age)
+    (goal gl-plan rr-pike-gun)
+    (building-type-count-total university == 0)
+    (up-pending-objects c: university == 0)
+    (can-build university)
 =>
-    (build market)
-)
-
-(defrule
-    (goal gl-alert 1)
-    (current-age == feudal-age)
-    (building-type-count town-center > 0)
-    (building-type-count-total watch-tower == 0)
-    (up-pending-objects c: watch-tower == 0)
-    (can-build watch-tower)
-=>
-    (build watch-tower)
+    (build university)
 )
 
 (defrule
     (building-type-count town-center > 0)
     (current-age >= castle-age)
-    (or (goal gl-fortified 1) (or (goal gl-saving 1) (soldier-count >= 8)))
+    (or (goal gl-expand 0) (or (goal gl-vs-ranged 1) (enemy-buildings-in-town)))
+    (or (up-timer-status tm-shooters == timer-running)
+        (or (goal gl-fortified 1) (or (goal gl-saving 1) (or (soldier-count >= 8)
+        (or (goal gl-vs-ranged 1) (or (goal gl-map rr-forest)
+            (up-timer-status tm-skirmishers == timer-running)))))))
     (building-type-count-total siege-workshop == 0)
     (up-pending-objects c: siege-workshop == 0)
     (can-build siege-workshop)
@@ -154,21 +164,8 @@
 )
 
 (defrule
-    (goal gl-alert 0)
-    (current-age >= castle-age)
     (building-type-count town-center > 0)
-    (building-type-count-total town-center < 3)
-    (or (goal gl-closed 1) (unit-type-count villager >= 34))
-    (unit-type-count villager g:< gl-villager-limit)
-    (up-pending-objects c: town-center == 0)
-    (can-build town-center)
-=>
-    (build town-center)
-)
-
-(defrule
-    (building-type-count town-center > 0)
-    (or (goal gl-vs-horses 1) (unit-type-count villager >= 40))
+    (or (goal gl-vs-horses 1) (and (goal gl-expand 0) (unit-type-count villager >= 40)))
     (building-type-count-total monastery == 0)
     (up-pending-objects c: monastery == 0)
     (can-build monastery)
@@ -188,6 +185,8 @@
 
 (defrule
     (building-type-count town-center > 0)
+    (not (goal gl-plan rr-pike-gun))
+    (goal gl-expand 0)
     (or (unit-type-count villager >= 45) (goal gl-saving 1))
     (building-type-count-total university == 0)
     (up-pending-objects c: university == 0)
@@ -198,16 +197,10 @@
 
 (defrule
     (building-type-count town-center > 0)
-    (building-type-count-total castle < 3)
-    (up-pending-objects c: castle == 0)
-    (can-build castle)
-=>
-    (build castle)
-)
-
-(defrule
-    (building-type-count town-center > 0)
     (idle-farm-count == 0)
+    (or (goal gl-expand 0) (or (food-amount < 140) (wood-amount >= 335)))
+    (or (goal gl-opening 0) (or (food-amount < 100) (wood-amount >= 235)))
+    (or (goal gl-market-reserve 0) (or (food-amount < 100) (wood-amount >= 235)))
     (building-type-count-total farm g:< gl-farm-limit)
     (or (food-amount < 140) (wood-amount >= 135))
     (up-pending-objects c: farm < 2)
@@ -219,6 +212,7 @@
 (defrule
     (building-type-count town-center > 0)
     (fe-idle-pasture-count == 0)
+    (or (goal gl-expand 0) (or (food-amount < 140) (wood-amount >= 400)))
     (building-type-count-total rr-pasture-land g:< gl-farm-limit)
     (building-type-count-total rr-pasture-wet g:< gl-farm-limit)
     (up-pending-objects c: rr-pasture == 0)
@@ -229,7 +223,8 @@
 
 (defrule
     (goal gl-army-budget 1)
-    (goal gl-main archer-line)
+    (goal gl-expand 0)
+    (goal gl-yard archery-range)
     (building-type-count-total archery-range g:< gl-producers)
     (up-pending-objects c: archery-range == 0)
     (wood-amount >= 240)
@@ -240,7 +235,8 @@
 
 (defrule
     (goal gl-army-budget 1)
-    (not (goal gl-main archer-line))
+    (goal gl-expand 0)
+    (goal gl-yard stable)
     (building-type-count-total stable g:< gl-producers)
     (up-pending-objects c: stable == 0)
     (wood-amount >= 240)
@@ -251,9 +247,12 @@
 
 (defrule
     (goal gl-army-budget 1)
+    (goal gl-expand 0)
     (current-age >= castle-age)
-    (or (goal gl-vs-horses 1) (gold-amount < 90))
-    (building-type-count-total barracks < 3)
+    (or (goal gl-yard barracks) (or (goal gl-plan rr-pike-gun)
+        (or (goal gl-vs-horses 1) (gold-amount < 90))))
+    (building-type-count-total barracks g:< gl-producers)
+    (or (goal gl-yard barracks) (building-type-count-total barracks < 3))
     (up-pending-objects c: barracks == 0)
     (wood-amount >= 300)
     (can-build barracks)
@@ -261,10 +260,96 @@
     (build barracks)
 )
 
+; The first mining camp usually serves gold. Before paying for another one,
+; verify a nearby stone pile, a free home-side site and a real builder's path.
+(defrule
+    (goal gl-map rr-arabia)
+    (goal gl-alert 0)
+    (goal gl-expand 0)
+    (goal gl-market-reserve 0)
+    (up-timer-status tm-camp != timer-running)
+    (up-timer-status tm-stone-scan != timer-running)
+    (current-age >= feudal-age)
+    (unit-type-count villager >= 20)
+    (building-type-count town-center > 0)
+    (building-type-count mining-camp > 0)
+    (building-type-count-total castle == 0)
+    (up-compare-goal gl-home-x >= 0)
+    (up-compare-goal gl-home-y >= 0)
+    (stone-amount < 650)
+    (wood-amount >= 140)
+    (up-pending-objects c: mining-camp == 0)
+    (can-build mining-camp)
+=>
+    (enable-timer tm-stone-scan 24)
+    (up-full-reset-search)
+    (up-set-target-point gl-home-x)
+    (up-filter-distance c: 6 c: 22)
+    (up-filter-status c: 3 c: 0)
+    (up-find-resource c: stone c: 16)
+    (up-clean-search search-remote rr-object-distance rr-search-ascending)
+    (up-get-search-state gl-local-count)
+    (set-goal gl-stone-scan 1)
+)
+
+(defrule
+    (goal gl-stone-scan 1)
+    (up-compare-goal gl-remote-count > 0)
+    (up-set-target-object search-remote c: 0)
+=>
+    (up-get-point position-object gl-stone-x)
+    (up-copy-point gl-mine-x gl-stone-x)
+    (up-lerp-tiles gl-mine-x gl-home-x c: 2)
+    (up-full-reset-search)
+    (up-set-target-point gl-stone-x)
+    (up-filter-distance c: -1 c: 5)
+    (up-find-local c: town-center c: 1)
+    (up-find-local c: mining-camp c: 1)
+    (up-get-search-state gl-local-count)
+    (set-goal gl-stone-scan 2)
+)
+
+(defrule
+    (goal gl-stone-scan 2)
+    (goal gl-local-count 0)
+    (up-point-explored gl-stone-x != 0)
+    (up-point-explored gl-mine-x != 0)
+=>
+    (up-full-reset-search)
+    (up-set-target-point gl-mine-x)
+    (up-filter-distance c: -1 c: 20)
+    (up-find-local c: villager-class c: 12)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-clean-search search-local rr-object-distance rr-search-ascending)
+    (set-goal gl-stone-scan 3)
+)
+
+(defrule
+    (goal gl-stone-scan 3)
+    (up-set-target-object search-local c: 0)
+    (up-path-distance gl-mine-x 0 <= 24)
+    (up-can-build-line gl-no-escrow gl-mine-x c: mining-camp)
+=>
+    (up-build-line gl-mine-x gl-mine-x c: mining-camp)
+    (enable-timer tm-camp 55)
+    (up-log-data 0 "RR:P%d:STONEMINE" g: gl-seat)
+    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
+    (up-log-data 0 "RR:X=%d" g: gl-mine-x)
+    (up-log-data 0 "RR:Y=%d" g: gl-mine-y)
+)
+
+(defrule
+    (up-compare-goal gl-stone-scan > 0)
+=>
+    (up-full-reset-search)
+    (set-goal gl-stone-scan 0)
+)
+
 ; Re-site camps for long walks. Do not spend the same wood every evaluation.
 (defrule
     (up-timer-status tm-camp != timer-running)
     (goal gl-alert 0)
+    (goal gl-expand 0)
     (current-age >= feudal-age)
     (building-type-count town-center > 0)
     (wood-amount >= 230)
@@ -280,6 +365,7 @@
 (defrule
     (up-timer-status tm-camp != timer-running)
     (goal gl-alert 0)
+    (goal gl-expand 0)
     (current-age >= castle-age)
     (building-type-count town-center > 0)
     (or (and (dropsite-min-distance gold >= 5) (dropsite-min-distance gold < 50))
@@ -295,6 +381,7 @@
 (defrule
     (up-timer-status tm-camp != timer-running)
     (goal gl-alert 0)
+    (goal gl-expand 0)
     (current-age >= castle-age)
     (building-type-count town-center > 0)
     (building-type-count-total rr-settlement < 8)
@@ -312,6 +399,7 @@
 (defrule
     (up-timer-status tm-camp != timer-running)
     (goal gl-alert 0)
+    (goal gl-expand 0)
     (current-age >= castle-age)
     (building-type-count town-center > 0)
     (building-type-count-total rr-settlement < 8)

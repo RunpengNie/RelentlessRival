@@ -1,0 +1,608 @@
+; A sighted approach or a completed forest gate is required. A map center
+; and a large stone stockpile alone are never reasons to place a castle.
+(defrule
+    (up-timer-status tm-survey != timer-running)
+    (building-type-count town-center > 0)
+    (unit-type-count villager >= 6)
+    (up-compare-goal gl-home-x >= 0)
+    (up-compare-goal gl-home-y >= 0)
+    (or (goal gl-alert 1)
+        (or (and (goal gl-map rr-arabia) (current-age >= feudal-age))
+            (and (current-age >= castle-age) (or (can-build castle) (stone-amount >= 650)))))
+=>
+    (enable-timer tm-survey 5)
+    (set-goal gl-def-tick 1)
+    (set-goal gl-fort-type 0)
+    (set-goal gl-site-x -1)
+    (set-goal gl-site-y -1)
+    (set-goal gl-remote-count 0)
+    (up-find-player enemy find-closest gl-raider)
+)
+
+(defrule
+    (goal gl-def-tick 1)
+    (goal gl-alert 1)
+=>
+    (up-find-player enemy rr-attacker gl-raider)
+)
+
+(defrule
+    (goal gl-def-tick 1)
+    (goal gl-alert 1)
+    (or (up-compare-goal gl-raider < 1) (up-compare-goal gl-raider > 8))
+=>
+    (up-find-player enemy find-closest gl-raider)
+)
+
+(defrule
+    (goal gl-def-tick 1)
+    (up-compare-goal gl-raider >= 1)
+    (up-compare-goal gl-raider <= 8)
+=>
+    (up-modify-sn sn-focus-player-number g:= gl-raider)
+    (set-goal gl-def-tick 2)
+)
+
+(defrule
+    (goal gl-def-tick 2)
+    (player-in-game focus-player)
+    (players-stance focus-player enemy)
+=>
+    (set-goal gl-def-tick 3)
+    (up-full-reset-search)
+    (up-set-target-point gl-home-x)
+)
+
+(defrule
+    (goal gl-def-tick 3)
+    (goal gl-alert 1)
+=>
+    (up-filter-distance c: 4 c: 23)
+    (up-filter-include rr-military -1 -1 -1)
+    (up-find-remote c: -1 c: 10)
+    (up-get-search-state gl-local-count)
+)
+
+(defrule
+    (goal gl-def-tick 3)
+    (goal gl-remote-count 0)
+    (or (goal gl-alert 1) (up-timer-status tm-facing != timer-running))
+=>
+    (up-full-reset-search)
+    (up-set-target-point gl-home-x)
+    (up-find-remote c: rr-buildings c: 12)
+    (up-find-remote c: rr-towers c: 2)
+    (up-get-search-state gl-local-count)
+)
+
+(defrule
+    (goal gl-def-tick 3)
+    (up-compare-goal gl-remote-count > 0)
+=>
+    (up-clean-search search-remote rr-object-distance rr-search-ascending)
+    (up-set-target-object search-remote c: 0)
+    (up-get-point position-object gl-facing-x)
+    (enable-timer tm-facing 90)
+)
+
+(defrule
+    (up-compare-goal gl-def-tick > 0)
+    (current-age == feudal-age)
+    (or (goal gl-alert 1) (and (goal gl-map rr-arabia)
+        (and (stone-amount >= 125) (or (goal gl-vs-horses 1) (goal gl-vs-ranged 1)))))
+    (building-type-count-total watch-tower == 0)
+    (up-pending-objects c: watch-tower == 0)
+    (can-build watch-tower)
+=>
+    (set-goal gl-fort-type watch-tower)
+)
+
+(defrule
+    (up-compare-goal gl-def-tick > 0)
+    (goal gl-alert 1)
+    (current-age == feudal-age)
+    (building-type-count-total rr-donjon == 0)
+    (up-pending-objects c: rr-donjon == 0)
+    (can-build rr-donjon)
+=>
+    (set-goal gl-fort-type rr-donjon)
+)
+
+; Cover a second exposed approach under attack without consuming a nearly
+; funded castle or the stone needed for a TC.
+(defrule
+    (goal gl-def-tick 3)
+    (goal gl-map rr-arabia)
+    (goal gl-alert 1)
+    (current-age >= castle-age)
+    (stone-amount >= 225)
+    (stone-amount < 450)
+    (not (can-build castle))
+    (or (building-type-count-total watch-tower == 0) (building-type-count castle > 0))
+    (building-type-count-total watch-tower < 2)
+    (up-pending-objects c: watch-tower == 0)
+    (can-build watch-tower)
+=>
+    (set-goal gl-fort-type watch-tower)
+)
+
+(defrule
+    (up-compare-goal gl-def-tick > 0)
+    (current-age >= castle-age)
+    (up-timer-status tm-fort != timer-running)
+    (building-type-count-total castle < 2)
+    (or (can-build castle) (stone-amount >= 650))
+=>
+    (set-goal gl-fort-type castle)
+    (set-goal gl-site-fail 7)
+)
+
+(defrule
+    (goal gl-site-fail 7)
+    (up-pending-objects c: castle == 0)
+    (or (building-type-count-total castle == 0) (building-type-count castle > 0))
+    (can-build castle)
+=>
+    (set-goal gl-site-fail 0)
+)
+
+(defrule
+    (up-compare-goal gl-def-tick > 0)
+    (goal gl-fort-type castle)
+    (goal gl-site-fail 0)
+    (goal gl-expand 1)
+    (goal gl-alert 0)
+    (stone-amount < 750)
+=>
+    (set-goal gl-site-fail 8)
+)
+
+(defrule
+    (up-compare-goal gl-def-tick > 0)
+    (not (goal gl-fort-type 0))
+    (up-timer-status tm-fort != timer-running)
+    (goal gl-site-fail 0)
+=>
+    (set-goal gl-site-fail 1)
+)
+
+(defrule
+    (goal gl-site-fail 1)
+    (goal gl-def-tick 3)
+    (up-timer-status tm-facing == timer-running)
+    (up-compare-goal gl-facing-x >= 0)
+    (up-compare-goal gl-facing-y >= 0)
+=>
+    (up-copy-point gl-asset-x gl-facing-x)
+    (up-copy-point gl-site-x gl-home-x)
+    (up-lerp-tiles gl-site-x gl-facing-x g: gl-radius)
+    (up-get-point-distance gl-home-x gl-facing-x gl-bearing-distance)
+    (set-goal gl-site-clear 1)
+)
+
+; Use one of the three depths to cover a forward dropsite from the home side.
+(defrule
+    (goal gl-site-clear 1)
+    (goal gl-map rr-arabia)
+    (goal gl-radius 11)
+    (goal gl-fort-type castle)
+    (goal gl-alert 0)
+=>
+    (up-full-reset-search)
+    (up-set-target-point gl-home-x)
+    (up-filter-distance c: 11 c: 23)
+    (up-find-local c: mining-camp c: 4)
+    (up-find-local c: rr-settlement c: 4)
+    (up-find-local c: lumber-camp c: 4)
+    (up-find-local c: mill c: 3)
+    (up-find-local c: town-center c: 3)
+    (up-set-target-point gl-facing-x)
+    (up-remove-objects search-local rr-object-distance g:>= gl-bearing-distance)
+    (up-clean-search search-local rr-object-distance rr-search-ascending)
+    (up-get-search-state gl-local-count)
+    (set-goal gl-site-clear 2)
+)
+
+(defrule
+    (goal gl-site-clear 2)
+    (up-compare-goal gl-local-count > 0)
+    (up-set-target-object search-local c: 0)
+=>
+    (up-get-point position-object gl-site-x)
+    (up-lerp-tiles gl-site-x gl-home-x c: 4)
+)
+
+; Incoming cavalry can be on the opposite side from the main gold. Anchor
+; the Feudal tower to a real deposit AND its completed mining camp.
+(defrule
+    (goal gl-site-clear 1)
+    (goal gl-map rr-arabia)
+    (goal gl-fort-type watch-tower)
+    (current-age == feudal-age)
+    (building-type-count mining-camp > 0)
+=>
+    (up-full-reset-search)
+    (up-set-target-point gl-home-x)
+    (up-filter-distance c: 6 c: 22)
+    (up-filter-status c: 3 c: 0)
+    (up-find-resource c: gold c: 24)
+    (up-clean-search search-remote rr-object-distance rr-search-ascending)
+    (up-get-search-state gl-local-count)
+    (set-goal gl-site-clear 5)
+)
+
+(defrule
+    (goal gl-site-clear 5)
+    (up-compare-goal gl-remote-count > 0)
+    (up-set-target-object search-remote c: 0)
+=>
+    (up-get-point position-object gl-primary-x)
+    (up-full-reset-search)
+    (up-set-target-point gl-primary-x)
+    (up-filter-distance c: -1 c: 6)
+    (up-find-local c: mining-camp c: 1)
+    (up-get-search-state gl-local-count)
+    (set-goal gl-site-clear 6)
+)
+
+(defrule
+    (goal gl-site-clear 6)
+    (up-compare-goal gl-local-count > 0)
+    (up-point-explored gl-primary-x != 0)
+    (up-set-target-object search-local c: 0)
+=>
+    (up-get-point position-object gl-gold-camp-x)
+    (up-copy-point gl-asset-x gl-primary-x)
+    (up-get-point-distance gl-home-x gl-asset-x gl-bearing-distance)
+    (up-copy-point gl-site-x gl-gold-camp-x)
+    (up-lerp-tiles gl-site-x gl-home-x c: 3)
+    (up-cross-tiles gl-site-x gl-home-x g: gl-tower-side)
+    (set-goal gl-site-clear 7)
+)
+
+(defrule
+    (goal gl-site-clear 7)
+    (up-compare-goal gl-tower-side <= 0)
+=>
+    (up-modify-goal gl-tower-side c:- 3)
+)
+
+(defrule
+    (goal gl-site-clear 7)
+=>
+    (up-modify-goal gl-tower-side c:* -1)
+)
+
+(defrule
+    (up-compare-goal gl-tower-side > 3)
+=>
+    (set-goal gl-tower-side 0)
+)
+
+(defrule
+    (up-compare-goal gl-site-clear > 0)
+    (not (goal gl-site-clear 7))
+    (not (goal gl-shift 0))
+=>
+    (up-cross-tiles gl-site-x gl-home-x g: gl-shift)
+)
+
+(defrule
+    (goal gl-site-fail 1)
+    (goal bf-live 1)
+=>
+    (up-copy-point gl-asset-x bf-gate-x)
+    (up-copy-point gl-site-x bf-gate-x)
+    (up-lerp-tiles gl-site-x gl-home-x c: 5)
+    (up-add-point gl-site-x bf-across-x c: 4)
+    (up-get-point-distance gl-home-x gl-asset-x gl-bearing-distance)
+    (set-goal gl-site-clear 3)
+)
+
+(defrule
+    (goal gl-site-clear 3)
+    (up-compare-goal gl-shift < 0)
+=>
+    (up-add-point gl-site-x bf-across-x c: -8)
+)
+
+; Try 8/11/14 at offsets 0, +5, -5, +10, -10. Advance after a failed
+; candidate too, so the same farms cannot veto every future castle.
+(defrule
+    (up-compare-goal gl-site-clear > 0)
+=>
+    (up-modify-goal gl-radius c:+ 3)
+    (up-bound-point gl-site-x gl-site-x)
+    (set-goal gl-site-fail 2)
+)
+
+(defrule
+    (up-compare-goal gl-radius > 14)
+    (up-compare-goal gl-shift <= 0)
+=>
+    (up-modify-goal gl-shift c:- 5)
+)
+
+(defrule
+    (up-compare-goal gl-radius > 14)
+=>
+    (set-goal gl-radius 8)
+    (up-modify-goal gl-shift c:* -1)
+)
+
+(defrule
+    (up-compare-goal gl-shift > 10)
+=>
+    (set-goal gl-shift 0)
+)
+
+; The castle footprint can overlap a farm even on a clear approach. Check
+; both neighboring footprints before running the full safety checks below.
+(defrule
+    (goal gl-site-fail 2)
+    (goal gl-fort-type castle)
+    (goal gl-map rr-arabia)
+    (up-point-explored gl-site-x != 0)
+    (not (up-can-build-line gl-no-escrow gl-site-x c: castle))
+=>
+    (up-copy-point gl-fort-alt-x gl-site-x)
+    (up-cross-tiles gl-fort-alt-x gl-home-x c: 3)
+    (up-bound-point gl-fort-alt-x gl-fort-alt-x)
+    (set-goal gl-site-clear 4)
+)
+
+(defrule
+    (goal gl-site-clear 4)
+    (up-point-explored gl-fort-alt-x != 0)
+    (up-can-build-line gl-no-escrow gl-fort-alt-x c: castle)
+=>
+    (up-copy-point gl-site-x gl-fort-alt-x)
+    (set-goal gl-site-clear 1)
+)
+
+(defrule
+    (goal gl-site-clear 4)
+=>
+    (up-copy-point gl-fort-alt-x gl-site-x)
+    (up-cross-tiles gl-fort-alt-x gl-home-x c: -3)
+    (up-bound-point gl-fort-alt-x gl-fort-alt-x)
+)
+
+(defrule
+    (goal gl-site-clear 4)
+    (up-point-explored gl-fort-alt-x != 0)
+    (up-can-build-line gl-no-escrow gl-fort-alt-x c: castle)
+=>
+    (up-copy-point gl-site-x gl-fort-alt-x)
+)
+
+(defrule
+    (goal gl-site-fail 2)
+    (up-point-explored gl-site-x != 0)
+    (up-point-distance gl-site-x gl-home-x >= 6)
+    (up-point-distance gl-site-x gl-home-x <= 23)
+    (or (goal gl-site-clear 7) (up-point-distance gl-site-x gl-asset-x g:< gl-bearing-distance))
+    (or (not (goal gl-site-clear 7))
+        (and (up-point-distance gl-site-x gl-primary-x <= 6)
+             (up-point-distance gl-site-x gl-gold-camp-x <= 6)))
+=>
+    (up-full-reset-search)
+    (up-set-target-point gl-site-x)
+    (up-filter-distance c: -1 c: 10)
+    (up-find-local c: castle c: 1)
+    (set-goal gl-site-fail 3)
+)
+
+(defrule
+    (goal gl-site-fail 3)
+    (not (goal gl-fort-type castle))
+=>
+    (up-filter-distance c: -1 c: 7)
+    (up-find-local c: rr-towers c: 1)
+)
+
+(defrule
+    (goal gl-site-fail 3)
+    (goal gl-def-tick 3)
+=>
+    (up-filter-distance c: -1 c: 13)
+    (up-find-remote c: castle c: 1)
+    (up-find-remote c: rr-towers c: 1)
+    (up-find-remote c: town-center c: 1)
+    (up-filter-distance c: -1 c: 5)
+    (up-filter-include rr-military -1 -1 -1)
+    (up-find-remote c: -1 c: 1)
+)
+
+(defrule
+    (goal gl-site-fail 3)
+=>
+    (up-get-search-state gl-local-count)
+)
+
+(defrule
+    (goal gl-site-fail 3)
+    (goal gl-local-count 0)
+=>
+    (set-goal gl-site-fail 4)
+)
+
+(defrule
+    (goal gl-site-fail 4)
+    (goal gl-remote-count 0)
+=>
+    (up-full-reset-search)
+    (up-set-target-point gl-site-x)
+    (up-filter-distance c: -1 c: 25)
+    (up-find-local c: villager-class c: 10)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-clean-search search-local rr-object-distance rr-search-ascending)
+    (set-goal gl-site-fail 5)
+)
+
+(defrule
+    (goal gl-site-fail 5)
+    (up-set-target-object search-local c: 0)
+    (up-path-distance gl-site-x 0 <= 30)
+=>
+    (set-goal gl-site-fail 6)
+)
+
+(defrule
+    (goal gl-site-fail 6)
+    (goal gl-fort-type castle)
+    (unit-type-count villager >= 24)
+    (up-can-build-line gl-no-escrow gl-site-x c: castle)
+=>
+    (up-assign-builders c: castle c: 8)
+)
+
+(defrule
+    (goal gl-site-fail 6)
+    (up-can-build-line gl-no-escrow gl-site-x g: gl-fort-type)
+=>
+    (up-build-line gl-site-x gl-site-x g: gl-fort-type)
+    (set-goal gl-site-fail 0)
+    (enable-timer tm-fort 50)
+    (up-log-data 0 "RR:P%d:FORT" g: gl-seat)
+    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
+    (up-log-data 0 "RR:TYPE=%d" g: gl-fort-type)
+    (up-log-data 0 "RR:X=%d" g: gl-site-x)
+    (up-log-data 0 "RR:Y=%d" g: gl-site-y)
+)
+
+(defrule
+    (goal gl-fort-type castle)
+    (up-compare-goal gl-site-fail >= 2)
+    (up-compare-goal gl-site-fail <= 6)
+=>
+    (enable-timer tm-survey 1)
+)
+
+(defrule
+    (up-compare-goal gl-site-fail > 0)
+    (up-timer-status tm-site-log != timer-running)
+=>
+    (enable-timer tm-site-log 20)
+    (up-log-data 0 "RR:P%d:SITE" g: gl-seat)
+    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
+    (up-log-data 0 "RR:TYPE=%d" g: gl-fort-type)
+    (up-log-data 0 "RR:CAUSE=%d" g: gl-site-fail)
+    (up-log-data 0 "RR:X=%d" g: gl-site-x)
+    (up-log-data 0 "RR:Y=%d" g: gl-site-y)
+)
+
+; Two short wings only at an existing forward post covering a dropsite.
+; Leave the central lane open and reject the whole wing if any tile is unsafe.
+(defrule
+    (goal gl-def-tick 3)
+    (goal gl-map rr-arabia)
+    (current-age >= feudal-age)
+    (goal gl-alert 0)
+    (goal gl-expand 0)
+    (wood-amount >= 160)
+    (up-timer-status tm-facing == timer-running)
+    (up-timer-status tm-wing != timer-running)
+    (up-pending-objects c: palisade-wall == 0)
+=>
+    (enable-timer tm-wing 12)
+    (up-full-reset-search)
+    (up-set-target-point gl-home-x)
+    (up-filter-distance c: 6 c: 19)
+    (up-find-local c: castle c: 2)
+    (up-find-local c: rr-towers c: 3)
+    (up-set-target-point gl-facing-x)
+    (up-get-point-distance gl-home-x gl-facing-x gl-bearing-distance)
+    (up-remove-objects search-local rr-object-distance g:>= gl-bearing-distance)
+    (up-clean-search search-local rr-object-distance rr-search-ascending)
+    (up-get-search-state gl-local-count)
+    (set-goal gl-def-tick 4)
+)
+
+(defrule
+    (goal gl-def-tick 4)
+    (up-compare-goal gl-local-count > 0)
+    (up-set-target-object search-local c: 0)
+=>
+    (up-get-point position-object gl-post-x)
+    (up-full-reset-search)
+    (up-set-target-point gl-post-x)
+    (up-filter-distance c: -1 c: 9)
+    (up-find-local c: mining-camp c: 1)
+    (up-find-local c: lumber-camp c: 1)
+    (up-find-local c: mill c: 1)
+    (up-find-local c: rr-settlement c: 1)
+    (up-get-search-state gl-local-count)
+    (set-goal gl-def-tick 5)
+)
+
+(defrule
+    (goal gl-def-tick 5)
+    (up-compare-goal gl-local-count > 0)
+=>
+    (up-copy-point gl-wing-x gl-post-x)
+    (up-lerp-tiles gl-wing-x gl-home-x c: -3)
+    (up-copy-point gl-bend-x gl-wing-x)
+    (up-copy-point gl-asset-x gl-wing-x)
+    (up-cross-tiles gl-asset-x gl-home-x g: gl-wing-side)
+    (up-add-point gl-asset-x gl-wing-x c: -1)
+    (up-add-point gl-bend-x gl-asset-x c: 5)
+    (up-add-point gl-wing-x gl-asset-x c: 3)
+    (up-add-point gl-asset-x gl-wing-x c: 1)
+    (up-modify-goal gl-wing-side c:* -1)
+    (up-bound-point gl-wing-x gl-wing-x)
+    (up-bound-point gl-asset-x gl-asset-x)
+    (up-bound-point gl-bend-x gl-bend-x)
+    (up-full-reset-search)
+    (up-set-target-point gl-asset-x)
+    (up-filter-distance c: -1 c: 15)
+    (up-find-remote c: castle c: 1)
+    (up-find-remote c: rr-towers c: 1)
+    (up-find-remote c: town-center c: 1)
+    (up-filter-distance c: -1 c: 9)
+    (up-filter-include rr-military -1 -1 -1)
+    (up-find-remote c: -1 c: 1)
+    (up-get-search-state gl-local-count)
+    (set-goal gl-def-tick 6)
+)
+
+(defrule
+    (goal gl-def-tick 6)
+    (goal gl-remote-count 0)
+    (up-point-distance gl-wing-x gl-bend-x >= 2)
+    (up-point-distance gl-asset-x gl-facing-x g:< gl-bearing-distance)
+    (up-point-explored gl-wing-x != 0)
+    (up-point-explored gl-asset-x != 0)
+    (up-point-explored gl-bend-x != 0)
+=>
+    (up-full-reset-search)
+    (up-set-target-point gl-asset-x)
+    (up-filter-distance c: -1 c: 20)
+    (up-find-local c: villager-class c: 5)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (set-goal gl-def-tick 7)
+)
+
+(defrule
+    (goal gl-def-tick 7)
+    (up-set-target-object search-local c: 0)
+    (up-path-distance gl-asset-x 0 <= 26)
+    (up-can-build-line gl-no-escrow gl-wing-x c: palisade-wall)
+    (up-can-build-line gl-no-escrow gl-asset-x c: palisade-wall)
+    (up-can-build-line gl-no-escrow gl-bend-x c: palisade-wall)
+=>
+    (up-build-line gl-wing-x gl-bend-x c: palisade-wall)
+    (up-log-data 0 "RR:P%d:WING" g: gl-seat)
+    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
+    (up-log-data 0 "RR:X=%d" g: gl-asset-x)
+    (up-log-data 0 "RR:Y=%d" g: gl-asset-y)
+)
+
+(defrule
+    (up-compare-goal gl-def-tick > 0)
+=>
+    (up-full-reset-search)
+    (set-goal gl-site-clear 0)
+    (set-goal gl-site-fail 0)
+    (set-goal gl-def-tick 0)
+)

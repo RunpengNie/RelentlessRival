@@ -1,0 +1,128 @@
+; AI resource commands work even without lobby cheats. Require both the
+; single-player setting and an explicit message from the human in slot 1.
+#load-if-not-defined UP-MULTIPLAYER-GAME
+(defconst rim-mode 785)
+(defconst rim-switch 786)
+(defconst rim-grant 787)
+(defconst rim-grant-timer 94)
+
+(defrule
+    (true)
+=>
+    (set-goal rim-mode 0)
+    (set-goal rim-switch 0)
+    (set-goal rim-grant 0)
+    (disable-self)
+)
+
+(defrule
+    (player-human 1)
+    (taunt-detected 1 241)
+=>
+    (acknowledge-taunt 1 241)
+    (set-goal rim-switch 1)
+)
+
+; Consume both flags before applying either command. OFF wins a tie.
+(defrule
+    (player-human 1)
+    (taunt-detected 1 242)
+=>
+    (acknowledge-taunt 1 242)
+    (set-goal rim-switch -1)
+)
+
+(defrule
+    (goal rim-switch 1)
+    (not (cheats-enabled))
+=>
+    (chat-to-player 1 "RI:cheats-disabled")
+    (set-goal rim-switch 0)
+)
+
+(defrule
+    (goal rim-switch 1)
+    (cheats-enabled)
+=>
+    (set-goal rim-mode 1)
+    (chat-to-all "RI:cheat-on")
+)
+
+(defrule
+    (goal rim-mode 1)
+    (or (not (cheats-enabled)) (not (player-human 1)))
+=>
+    (set-goal rim-switch -1)
+)
+
+(defrule
+    (goal rim-switch -1)
+=>
+    (set-goal rim-mode 0)
+    (chat-to-all "RI:cheat-off")
+)
+
+(defrule
+    (not (goal rim-switch 0))
+=>
+    (up-get-fact 0 0 rim-time)
+    (up-log-data 0 "RI:P%d:CHEAT" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:MODE=%d" g: rim-mode)
+    (set-goal rim-switch 0)
+)
+
+; Keep the clock across OFF/ON so repeated messages never stack payments.
+(defrule
+    (goal rim-mode 1)
+    (cheats-enabled)
+    (player-human 1)
+    (up-timer-status rim-grant-timer != timer-running)
+=>
+    (enable-timer rim-grant-timer 30)
+    (set-goal rim-grant 1)
+    (up-get-fact 0 0 rim-time)
+)
+
+(defrule
+    (goal rim-grant 1)
+    (food-amount <= 400)
+=>
+    (cc-add-resource food 100)
+    (up-log-data 0 "RI:P%d:BONUSFOOD" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+)
+
+(defrule
+    (goal rim-grant 1)
+    (wood-amount <= 400)
+=>
+    (cc-add-resource wood 100)
+    (up-log-data 0 "RI:P%d:BONUSWOOD" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+)
+
+(defrule
+    (goal rim-grant 1)
+    (gold-amount <= 250)
+=>
+    (cc-add-resource gold 50)
+    (up-log-data 0 "RI:P%d:BONUSGOLD" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+)
+
+(defrule
+    (goal rim-grant 1)
+    (stone-amount <= 175)
+=>
+    (cc-add-resource stone 25)
+    (up-log-data 0 "RI:P%d:BONUSSTONE" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+)
+
+(defrule
+    (goal rim-grant 1)
+=>
+    (set-goal rim-grant 0)
+)
+#end-if

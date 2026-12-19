@@ -5,6 +5,17 @@
 (defconst rr-team-glaciers 47)
 (defconst rr-michi 154)
 (defconst rr-aquarena 202)
+(defconst rr-shu 49)
+(defconst rr-wu 50)
+(defconst rr-wei 51)
+(defconst rr-jurchens 52)
+(defconst rr-khitans 53)
+(defconst rr-muisca 57)
+(defconst rr-mapuche 58)
+(defconst rr-tupi 59)
+(defconst rr-saxons 60)
+(defconst rr-varangians 61)
+(defconst rr-danes 62)
 
 (defrule
     (true)
@@ -12,7 +23,30 @@
     (set-goal gl-role rr-solo)
     (set-goal gl-closed 0)
     (set-goal gl-water rr-land)
-    (set-goal gl-prefer-stable 0)
+    (set-goal gl-plan rr-flex)
+    (set-goal gl-map 0)
+    (set-goal gl-stable-plan 0)
+    (set-goal gl-powder 0)
+    (disable-self)
+)
+
+(defrule
+    (or (map-type rr-arabia) (map-type 190))
+=>
+    (set-goal gl-map rr-arabia)
+    ; A hit on a scout must not pull the reserve 25 tiles out of town.
+    (set-strategic-number sn-enemy-sighted-response-distance 7)
+    (set-strategic-number sn-percent-enemy-sighted-response 25)
+    (set-strategic-number sn-task-ungrouped-soldiers 0)
+    (set-strategic-number sn-percent-half-exploration 95)
+    (disable-self)
+)
+
+(defrule
+    (or (map-type rr-forest) (map-type 196))
+=>
+    (set-goal gl-map rr-forest)
+    (set-goal gl-closed 1)
     (disable-self)
 )
 
@@ -70,21 +104,116 @@
     (disable-self)
 )
 
+; Specialties are preferences, not permission to train a missing unit.
 (defrule
-    (or (goal gl-role rr-pocket)
-        (or (civ-selected spanish) (civ-selected bulgarians)))
+    (or (civ-selected frankish) (or (civ-selected persian) (or (civ-selected spanish)
+        (or (civ-selected berbers) (or (civ-selected bulgarians) (or (civ-selected cumans)
+        (or (civ-selected lithuanians) (or (civ-selected burgundians) (or (civ-selected sicilians)
+        (or (civ-selected poles) (or (civ-selected georgians) (civ-selected rr-varangians))))))))))))
 =>
-    (set-goal gl-prefer-stable 1)
+    (set-goal gl-plan rr-mounted)
     (disable-self)
 )
 
 (defrule
-    (or (goal gl-role rr-solo) (up-players-in-game ally == 2))
-    (or (civ-selected frankish) (or (civ-selected hun) (or (civ-selected persian)
-        (or (civ-selected lithuanians) (or (civ-selected magyar) (or (civ-selected berbers)
-        (or (civ-selected burgundians) (or (civ-selected indian)
-        (or (civ-selected georgians) (civ-selected poles))))))))))
+    (or (civ-selected briton) (or (civ-selected chinese) (or (civ-selected mayan)
+        (or (civ-selected korean) (or (civ-selected italian) (or (civ-selected portuguese)
+        (or (civ-selected ethiopian) (or (civ-selected vietnamese) (or (civ-selected rr-shu)
+        (or (civ-selected rr-muisca) (civ-selected rr-tupi)))))))))))
 =>
-    (set-goal gl-prefer-stable 1)
+    (set-goal gl-plan rr-bows)
+    (disable-self)
+)
+
+(defrule
+    (or (civ-selected armenians) (or (civ-selected celtic) (or (civ-selected gothic)
+        (or (civ-selected teutonic) (or (civ-selected japanese) (or (civ-selected viking)
+        (or (civ-selected slavic) (or (civ-selected malian) (or (civ-selected burmese)
+        (or (civ-selected romans) (or (civ-selected dravidians) (or (civ-selected rr-wu)
+        (or (civ-selected rr-danes) (civ-selected rr-saxons))))))))))))))
+=>
+    (set-goal gl-plan rr-swords)
+    (disable-self)
+)
+
+(defrule
+    (or (civ-selected hun) (or (civ-selected mongol) (or (civ-selected magyar)
+        (or (civ-selected tatars) (civ-selected turkish)))))
+=>
+    (set-goal gl-plan rr-horsebows)
+    (disable-self)
+)
+
+(defrule
+    (or (civ-selected indian) (or (civ-selected gurjaras) (civ-selected saracen)))
+=>
+    (set-goal gl-plan rr-camels)
+    (disable-self)
+)
+
+(defrule
+    (or (civ-selected bengalis) (or (civ-selected khmer) (civ-selected malay)))
+=>
+    (set-goal gl-plan rr-elephants)
+    (disable-self)
+)
+
+(defrule
+    (or (civ-selected rr-jurchens) (civ-selected rr-khitans))
+=>
+    (set-goal gl-plan rr-lancers)
+    (disable-self)
+)
+
+(defrule
+    (civ-selected aztec)
+=>
+    (set-goal gl-plan rr-eagles)
+    (disable-self)
+)
+
+(defrule
+    (or (civ-selected incan) (civ-selected rr-mapuche))
+=>
+    (set-goal gl-plan rr-champi)
+    (disable-self)
+)
+
+(defrule
+    (civ-selected rr-wei)
+=>
+    (set-goal gl-plan rr-hei)
+    (disable-self)
+)
+
+(defrule
+    (civ-selected byzantine)
+=>
+    (set-goal gl-plan rr-counters)
+    (disable-self)
+)
+
+(defrule
+    (civ-selected bohemians)
+=>
+    (set-goal gl-plan rr-pike-gun)
+    (disable-self)
+)
+
+(defrule
+    (or (goal gl-plan rr-pike-gun) (or (civ-selected turkish) (or (civ-selected indian)
+        (or (civ-selected spanish) (or (civ-selected burgundians) (civ-selected portuguese))))))
+=>
+    (set-goal gl-powder 1)
+    (disable-self)
+)
+
+(defrule
+    (or (goal gl-plan rr-mounted) (or (goal gl-plan rr-camels)
+        (or (goal gl-plan rr-elephants) (or (goal gl-plan rr-lancers)
+        (or (goal gl-plan rr-hei) (or (goal gl-plan rr-horsebows)
+            (and (goal gl-plan rr-flex) (goal gl-role rr-pocket))))))))
+=>
+    (set-goal gl-stable-plan 1)
     (disable-self)
 )

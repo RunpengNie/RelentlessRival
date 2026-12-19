@@ -3,7 +3,17 @@
 =>
     (set-goal gl-vs-horses 0)
     (set-goal gl-vs-ranged 0)
+    (set-goal gl-vs-foot 0)
     (set-goal gl-fortified 0)
+    (set-goal gl-home-x -1)
+    (set-goal gl-home-y -1)
+)
+
+(defrule
+    (up-timer-status tm-scan != timer-running)
+    (building-type-count town-center > 0)
+=>
+    (up-get-point position-self gl-home-x)
 )
 
 (defrule
@@ -15,20 +25,43 @@
     (set-goal gl-water rr-hybrid)
 )
 
+; Enemy counts accept unit lines, not the classes used for our own units.
 (defrule
     (up-timer-status tm-scan != timer-running)
-    (or (players-unit-type-count any-enemy cavalry-class >= 3)
-        (players-unit-type-count any-enemy scout-cavalry-line >= 2))
+    (or (players-unit-type-count any-enemy knight-line >= 2)
+        (or (players-unit-type-count any-enemy scout-cavalry-line >= 2)
+        (or (players-unit-type-count any-enemy camel-line >= 3)
+        (or (players-unit-type-count any-enemy rr-elephant-line >= 2)
+        (or (players-unit-type-count any-enemy rr-hei-line >= 2)
+            (players-unit-type-count any-enemy rr-lancer-line >= 3))))))
 =>
     (set-goal gl-vs-horses 1)
 )
 
 (defrule
     (up-timer-status tm-scan != timer-running)
-    (or (players-unit-type-count any-enemy archery-class >= 4)
-        (players-unit-type-count any-enemy cavalry-archer-class >= 3))
+    (or (players-unit-type-count any-enemy archer-line >= 4)
+        (or (players-unit-type-count any-enemy cavalry-archer-line >= 3)
+        (or (players-unit-type-count any-enemy rr-elephant-archer-line >= 3)
+        (or (players-unit-type-count any-enemy rr-mounted-crossbow >= 3)
+            (players-unit-type-count any-enemy hand-cannoneer >= 4)))))
 =>
     (set-goal gl-vs-ranged 1)
+)
+
+(defrule
+    (up-timer-status tm-scan != timer-running)
+    (players-unit-type-count any-enemy militiaman-line >= 4)
+=>
+    (set-goal gl-vs-foot 1)
+)
+
+(defrule
+    (up-timer-status tm-scan != timer-running)
+    (or (players-unit-type-count any-enemy eagle-warrior-line >= 4)
+        (players-unit-type-count any-enemy rr-champi-line >= 4))
+=>
+    (set-goal gl-vs-foot 2)
 )
 
 ; Keep the counter long enough to finish a production cycle after losing sight.
@@ -41,18 +74,36 @@
 
 (defrule
     (up-timer-status tm-scan != timer-running)
-    (players-unit-type-count any-enemy spearman-line >= 5)
+    (or (players-unit-type-count any-enemy spearman-line >= 5)
+        (and (goal gl-map rr-arabia) (and (current-age == feudal-age)
+             (players-unit-type-count any-enemy spearman-line >= 2))))
 =>
     (enable-timer tm-spears 45)
 )
 
+; A few skirmishers are not enough to justify a stable. A mass of shooters
+; merits a mobile counter even when the preferred composition is pikes/guns.
 (defrule
     (up-timer-status tm-scan != timer-running)
-    (or (players-building-type-count any-enemy wall-class >= 5)
+    (or (and (goal gl-map rr-arabia) (goal gl-vs-ranged 1))
+        (or (players-unit-type-count any-enemy archer-line >= 6)
+        (or (players-unit-type-count any-enemy skirmisher-line >= 8)
+        (or (players-unit-type-count any-enemy hand-cannoneer >= 6)
+        (or (players-unit-type-count any-enemy cavalry-archer-line >= 5)
+            (and (players-unit-type-count any-enemy archer-line >= 4)
+                 (players-unit-type-count any-enemy skirmisher-line >= 4)))))))
+=>
+    (enable-timer tm-shooters 60)
+)
+
+(defrule
+    (up-timer-status tm-scan != timer-running)
+    (or (players-building-type-count any-enemy stone-wall-line >= 5)
+        (or (players-building-type-count any-enemy palisade-wall >= 5)
         (or (players-building-type-count any-enemy gate-class > 0)
         (or (players-building-type-count any-enemy castle > 0)
         (or (players-building-type-count any-enemy watch-tower > 0)
-            (enemy-buildings-in-town)))))
+            (enemy-buildings-in-town))))))
 =>
     (set-goal gl-fortified 1)
 )
@@ -61,6 +112,12 @@
     (up-timer-status tm-scan != timer-running)
 =>
     (enable-timer tm-scan 6)
+)
+
+(defrule
+    (goal gl-guarded 1)
+=>
+    (set-goal gl-fortified 1)
 )
 
 ; An isolated passing scout is not an invasion. Refresh the grace period on contact.
@@ -86,11 +143,63 @@
     (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
 )
 
+; Track the previous home screen, not every soldier outside town. Only
+; intercept an actual attack order crossing the boundary, never an explorer.
+(defrule
+    (goal gl-map rr-arabia)
+    (goal gl-alert 1)
+    (goal gl-phase rr-idle)
+    (building-type-count town-center > 0)
+    (up-compare-goal gl-home-x >= 0)
+    (up-compare-goal gl-home-y >= 0)
+    (strategic-number sn-number-attack-groups == 0)
+    (up-timer-status tm-support != timer-running)
+    (or (up-timer-status tm-guard != timer-running) (timer-triggered tm-danger))
+=>
+    (enable-timer tm-guard 3)
+    (up-full-reset-search)
+    (up-set-target-point gl-home-x)
+    (up-set-group search-local c: rr-home-guard)
+    (up-remove-objects search-local rr-owner g:!= gl-seat)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-remove-objects search-local rr-object-distance <= 18)
+    (up-remove-objects search-local rr-order != rr-order-attack)
+    (up-get-search-state gl-local-count)
+    (set-goal gl-guard-tick 1)
+)
+
+(defrule
+    (goal gl-guard-tick 1)
+    (up-compare-goal gl-local-count > 0)
+=>
+    (up-target-point gl-home-x rr-move -1 1)
+    (up-log-data 0 "RR:P%d:RECALL" g: gl-seat)
+    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
+    (up-log-data 0 "RR:GROUP=%d" g: gl-local-count)
+)
+
+(defrule
+    (goal gl-guard-tick 1)
+=>
+    (up-full-reset-search)
+    (up-set-target-point gl-home-x)
+    (up-filter-distance c: -1 c: 18)
+    (up-filter-include rr-military -1 -1 -1)
+    (up-find-local c: -1 c: 40)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-remove-objects search-local rr-order == rr-order-explore)
+    (up-create-group 0 0 c: rr-home-guard)
+    (up-full-reset-search)
+    (set-goal gl-guard-tick 0)
+)
+
 (defrule
     (goal gl-alert 1)
     (timer-triggered tm-danger)
 =>
     (set-goal gl-alert 0)
+    (up-reset-group c: rr-home-guard)
+    (disable-timer tm-guard)
     (set-goal gl-message 0)
     (set-strategic-number sn-maximum-wood-drop-distance -1)
     (disable-timer tm-danger)
@@ -98,56 +207,190 @@
     (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
 )
 
-; Prefer an available mobile line, never reserve production for a missing one.
+; Resolve the actual production line separately from the civilization's preference.
 (defrule
     (true)
 =>
     (set-goal gl-main archer-line)
+    (set-goal gl-yard archery-range)
     (set-goal gl-wave 6)
     (set-goal gl-counter-limit 4)
     (set-goal gl-saving 0)
     (set-goal gl-army-budget 0)
     (set-goal gl-siege-ready 0)
+    (set-goal gl-expand 0)
+    (set-goal gl-light-screen 0)
+    (set-goal gl-opening 0)
+)
+
+; Keep the wood for one real Feudal production building, not just the
+; discounted blacksmith. Release it even if the first site is blocked.
+(defrule
+    (goal gl-map rr-arabia)
+    (goal gl-plan rr-pike-gun)
+    (or (current-age == feudal-age)
+        (and (current-age == dark-age) (up-research-status c: feudal-age >= research-pending)))
+    (unit-type-count villager < 31)
+    (game-time < 1200)
+    (or (current-age == dark-age) (food-amount < 650))
+    (up-research-status c: castle-age < research-pending)
+    (building-type-count-total stable == 0)
+    (building-type-count-total archery-range == 0)
+    (up-pending-objects c: stable == 0)
+    (up-pending-objects c: archery-range == 0)
+=>
+    (set-goal gl-opening 1)
+)
+
+(defrule
+    (or (and (current-age >= castle-age) (up-timer-status tm-shooters == timer-running))
+        (and (goal gl-map rr-arabia) (and (current-age == feudal-age)
+             (or (up-timer-status tm-shooters == timer-running)
+                 (and (goal gl-plan rr-pike-gun) (goal gl-vs-foot 0))))))
+    (up-timer-status tm-spears != timer-running)
+    (or (building-available stable) (building-type-count stable > 0))
+=>
+    (set-goal gl-light-screen 1)
 )
 
 (defrule
     (current-age == feudal-age)
-    (goal gl-prefer-stable 1)
+    (goal gl-stable-plan 1)
+    (or (not (goal gl-role rr-flank)) (or (up-players-in-game ally == 2)
+        (or (civ-selected bulgarians) (civ-selected spanish))))
     (building-available stable)
     (unit-available scout-cavalry-line)
 =>
     (set-goal gl-main scout-cavalry-line)
-    (set-goal gl-wave 4)
 )
 
 (defrule
     (current-age >= castle-age)
-    (or (goal gl-prefer-stable 1)
+    (or (goal gl-plan rr-mounted)
         (or (up-research-status c: ri-crossbow <= research-unavailable)
-            (and (up-timer-status tm-skirmishers == timer-running)
-                 (up-timer-status tm-spears != timer-running))))
+            (and (goal gl-plan rr-flex)
+                 (or (goal gl-role rr-pocket) (up-timer-status tm-skirmishers == timer-running)))))
     (unit-available knight-line)
 =>
     (set-goal gl-main knight-line)
 )
 
 (defrule
+    (current-age >= feudal-age)
+    (goal gl-plan rr-swords)
+    (unit-available militiaman-line)
+=>
+    (set-goal gl-main militiaman-line)
+)
+
+(defrule
     (current-age >= castle-age)
-    (or (goal gl-vs-horses 1)
-        (and (goal gl-prefer-stable 1) (not (unit-available knight-line))))
+    (goal gl-plan rr-eagles)
+    (unit-available eagle-warrior-line)
+=>
+    (set-goal gl-main eagle-warrior-line)
+)
+
+(defrule
+    (current-age >= feudal-age)
+    (goal gl-plan rr-champi)
+    (unit-available rr-champi-line)
+=>
+    (set-goal gl-main rr-champi-line)
+)
+
+(defrule
+    (current-age >= castle-age)
+    (goal gl-plan rr-horsebows)
+    (unit-available cavalry-archer-line)
+=>
+    (set-goal gl-main cavalry-archer-line)
+)
+
+(defrule
+    (current-age >= castle-age)
+    (goal gl-plan rr-elephants)
+    (up-timer-status tm-spears != timer-running)
+    (unit-available rr-elephant-line)
+=>
+    (set-goal gl-main rr-elephant-line)
+)
+
+(defrule
+    (current-age >= castle-age)
+    (goal gl-plan rr-lancers)
+    (unit-available rr-lancer-line)
+=>
+    (set-goal gl-main rr-lancer-line)
+)
+
+(defrule
+    (current-age >= castle-age)
+    (goal gl-plan rr-hei)
+    (unit-available rr-hei-line)
+=>
+    (set-goal gl-main rr-hei-line)
+)
+
+(defrule
+    (current-age >= castle-age)
+    (or (goal gl-vs-horses 1) (goal gl-plan rr-camels))
     (unit-available camel-line)
 =>
     (set-goal gl-main camel-line)
 )
 
+; Bohemia has Castle Age chemistry and +25% spear bonus damage, not Bloodlines.
 (defrule
-    (current-age >= castle-age)
-    (up-timer-status tm-spears == timer-running)
+    (current-age >= feudal-age)
+    (goal gl-plan rr-pike-gun)
+=>
+    (set-goal gl-main spearman-line)
+)
+
+(defrule
+    (current-age >= feudal-age)
+    (or (up-timer-status tm-spears == timer-running) (goal gl-vs-foot 1))
     (up-timer-status tm-skirmishers != timer-running)
-    (up-research-status c: ri-crossbow > research-unavailable)
+    (not (goal gl-main cavalry-archer-line))
+    (not (goal gl-main militiaman-line))
+    (or (current-age == feudal-age) (up-research-status c: ri-crossbow > research-unavailable))
     (unit-available archer-line)
 =>
     (set-goal gl-main archer-line)
+)
+
+(defrule
+    (current-age >= castle-age)
+    (goal gl-vs-foot 2)
+    (unit-available militiaman-line)
+    (not (goal gl-plan rr-pike-gun))
+=>
+    (set-goal gl-main militiaman-line)
+)
+
+(defrule
+    (current-age >= castle-age)
+    (or (goal gl-powder 1) (up-compare-goal gl-vs-foot > 0))
+    (unit-available hand-cannoneer)
+    (or (goal gl-plan rr-pike-gun) (not (goal gl-vs-horses 1)))
+=>
+    (set-goal gl-main hand-cannoneer)
+)
+
+(defrule
+    (or (goal gl-main spearman-line) (or (goal gl-main militiaman-line)
+        (or (goal gl-main eagle-warrior-line) (goal gl-main rr-champi-line))))
+=>
+    (set-goal gl-yard barracks)
+)
+
+(defrule
+    (or (goal gl-main scout-cavalry-line) (or (goal gl-main knight-line)
+        (or (goal gl-main camel-line) (or (goal gl-main rr-lancer-line)
+        (or (goal gl-main rr-hei-line) (goal gl-main rr-elephant-line))))))
+=>
+    (set-goal gl-yard stable)
 )
 
 (defrule
@@ -171,6 +414,7 @@
 (defrule
     (current-age == castle-age)
     (up-research-status c: imperial-age < research-pending)
+    (or (soldier-count >= 12) (population-cap <= 75))
     (or (unit-type-count villager >= 72)
         (and (food-amount >= 800) (gold-amount >= 550)))
 =>
@@ -209,8 +453,15 @@
 (defrule
     (current-age >= castle-age)
 =>
-    (set-goal gl-wave 12)
+    (set-goal gl-wave 14)
     (set-goal gl-counter-limit 10)
+)
+
+(defrule
+    (goal gl-map rr-forest)
+    (current-age >= castle-age)
+=>
+    (set-goal gl-wave 18)
 )
 
 (defrule
@@ -228,6 +479,47 @@
 )
 
 (defrule
+    (true)
+=>
+    (up-get-fact rr-fact-soldiers 0 gl-screen)
+    (up-modify-goal gl-screen c:z/ 4)
+    (up-modify-goal gl-screen c:+ 2)
+    (up-modify-goal gl-screen g:min gl-counter-limit)
+)
+
+; Protect a short window for the second TC, never at the expense of home defense.
+(defrule
+    (current-age >= castle-age)
+    (building-type-count town-center == 1)
+    (building-type-count-total town-center == 1)
+    (up-pending-objects c: town-center == 0)
+    (or (goal gl-closed 1) (unit-type-count villager >= 30))
+    (unit-type-count villager g:< gl-villager-limit)
+    (goal gl-alert 0)
+    (up-timer-status tm-release != timer-running)
+    (up-timer-status tm-expansion == timer-disabled)
+=>
+    (enable-timer tm-expansion 55)
+)
+
+(defrule
+    (timer-triggered tm-expansion)
+=>
+    (disable-timer tm-expansion)
+    (enable-timer tm-release 35)
+)
+
+(defrule
+    (up-timer-status tm-expansion == timer-running)
+    (goal gl-alert 0)
+    (building-type-count town-center == 1)
+    (building-type-count-total town-center == 1)
+    (up-pending-objects c: town-center == 0)
+=>
+    (set-goal gl-expand 1)
+)
+
+(defrule
     (building-type-count town-center > 0)
     (current-age >= feudal-age)
     (or (goal gl-saving 0) (goal gl-alert 1))
@@ -239,7 +531,7 @@
     (or (unit-type-count battering-ram-line > 0)
         (or (unit-type-count armored-elephant-line > 0)
         (or (unit-type-count trebuchet-set > 0)
-            (unit-type-count rr-traction-treb > 0))))
+        (or (unit-type-count rr-bombard-line > 0) (unit-type-count rr-traction-treb > 0)))))
 =>
     (set-goal gl-siege-ready 1)
 )

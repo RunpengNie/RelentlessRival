@@ -1,3 +1,113 @@
+; Do not oscillate between miners and food workers on each market purchase.
+(defrule
+    (goal gl-map rr-arabia)
+    (current-age == feudal-age)
+    (building-type-count town-center > 0)
+    (gold-amount >= 450)
+    (or (food-amount < 450) (wood-amount < 175))
+    (goal gl-relief 0)
+=>
+    (set-goal gl-relief 1)
+    (disable-timer tm-economy)
+    (up-log-data 0 "RR:P%d:RELIEF" g: gl-seat)
+    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
+)
+
+(defrule
+    (goal gl-relief 1)
+    (or (not (current-age == feudal-age)) (or (building-type-count town-center == 0)
+        (or (gold-amount < 300) (and (food-amount >= 800) (wood-amount >= 235)))))
+=>
+    (set-goal gl-relief 0)
+    (set-goal gl-last-buy 0)
+    (disable-timer tm-economy)
+)
+
+(defrule
+    (true)
+=>
+    (set-goal gl-market-reserve 0)
+)
+
+(defrule
+    (goal gl-relief 1)
+    (building-available market)
+    (building-type-count-total market == 0)
+    (up-pending-objects c: market == 0)
+=>
+    (set-goal gl-market-reserve 1)
+)
+
+; Keep the ability to garrison. Don't send civilians back out as militia
+; against a forward tower, or switch jobs every time an alert clears.
+(defrule
+    (goal gl-map rr-arabia)
+    (current-age == feudal-age)
+    (or (goal gl-alert 1) (enemy-buildings-in-town))
+=>
+    (enable-timer tm-civilian 30)
+)
+
+(defrule
+    (goal gl-civilian-guard 0)
+    (up-timer-status tm-civilian == timer-running)
+=>
+    (set-goal gl-civilian-guard 1)
+    (set-strategic-number sn-number-civilian-militia 0)
+    (set-strategic-number sn-allow-civilian-defense 0)
+    (set-strategic-number sn-retask-gather-amount 40)
+)
+
+(defrule
+    (goal gl-civilian-guard 1)
+    (or (timer-triggered tm-civilian) (not (current-age == feudal-age)))
+=>
+    (set-goal gl-civilian-guard 0)
+    (disable-timer tm-civilian)
+    (set-strategic-number sn-number-civilian-militia 10)
+    (set-strategic-number sn-allow-civilian-defense 1)
+    (set-strategic-number sn-retask-gather-amount 20)
+)
+
+; A zero quota alone still allows the engine to fill idle time at a mine.
+; Restore access independently after spending gold or building a tower.
+(defrule
+    (goal gl-relief 1)
+    (goal gl-gold-paused 0)
+    (gold-amount >= 650)
+=>
+    (set-goal gl-gold-paused 1)
+    (disable-timer tm-economy)
+    (set-strategic-number sn-maximum-gold-drop-distance -2)
+    (up-retask-gatherers gold c: 4)
+)
+
+(defrule
+    (goal gl-gold-paused 1)
+    (or (goal gl-relief 0) (gold-amount < 400))
+=>
+    (set-goal gl-gold-paused 0)
+    (disable-timer tm-economy)
+    (set-strategic-number sn-maximum-gold-drop-distance 20)
+)
+
+(defrule
+    (goal gl-relief 1)
+    (stone-amount >= 225)
+    (strategic-number sn-maximum-stone-drop-distance != -2)
+=>
+    (set-strategic-number sn-maximum-stone-drop-distance -2)
+    (up-retask-gatherers stone c: 3)
+)
+
+(defrule
+    (strategic-number sn-maximum-stone-drop-distance == -2)
+    (or (goal gl-relief 0) (stone-amount < 175))
+=>
+    (disable-timer tm-economy)
+    (set-strategic-number sn-maximum-stone-drop-distance 20)
+)
+
 ; Keep the first TC affordable on nomad starts and rebuild it before spending elsewhere.
 (defrule
     (building-type-count-total town-center == 0)
@@ -47,6 +157,7 @@
 
 (defrule
     (current-age == castle-age)
+    (or (goal gl-alert 0) (soldier-count >= 18))
     (can-research imperial-age)
 =>
     (research imperial-age)
@@ -54,6 +165,7 @@
 
 (defrule
     (goal gl-saving 0)
+    (goal gl-market-reserve 0)
     (unit-type-count villager >= 34)
     (can-research ri-wheel-barrow)
 =>
@@ -71,9 +183,26 @@
 (defrule
     (unit-type-count-total villager g:< gl-villager-limit)
     (or (current-age >= feudal-age) (goal gl-saving 0))
+    (or (unit-type-count villager < 70)
+        (or (soldier-count >= 12) (food-amount >= 300)))
     (can-train villager)
 =>
     (train villager)
+)
+
+; Spend on the second TC before adding workshops or duplicate production buildings.
+(defrule
+    (goal gl-alert 0)
+    (current-age >= castle-age)
+    (building-type-count town-center > 0)
+    (building-type-count-total town-center < 3)
+    (or (goal gl-closed 1) (unit-type-count villager >= 30))
+    (or (building-type-count town-center == 1) (soldier-count >= 8))
+    (unit-type-count villager g:< gl-villager-limit)
+    (up-pending-objects c: town-center == 0)
+    (can-build town-center)
+=>
+    (build town-center)
 )
 
 ; Reallocate on a slow clock, not on each script pass.
@@ -111,6 +240,19 @@
 
 (defrule
     (up-timer-status tm-economy != timer-running)
+    (goal gl-map rr-forest)
+    (goal bf-pass 0)
+    (current-age == dark-age)
+    (unit-type-count villager >= 8)
+    (wood-amount < 85)
+    (up-research-status c: feudal-age < research-pending)
+=>
+    (up-modify-sn sn-food-gatherer-percentage c:- 8)
+    (up-modify-sn sn-wood-gatherer-percentage c:+ 8)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
     (current-age == dark-age)
     (up-research-status c: feudal-age >= research-pending)
 =>
@@ -123,7 +265,8 @@
 (defrule
     (up-timer-status tm-economy != timer-running)
     (current-age >= feudal-age)
-    (goal gl-main archer-line)
+    (goal gl-yard archery-range)
+    (not (goal gl-main hand-cannoneer))
 =>
     (set-strategic-number sn-food-gatherer-percentage 40)
     (set-strategic-number sn-wood-gatherer-percentage 37)
@@ -134,7 +277,7 @@
 (defrule
     (up-timer-status tm-economy != timer-running)
     (current-age >= feudal-age)
-    (not (goal gl-main archer-line))
+    (or (not (goal gl-yard archery-range)) (goal gl-main hand-cannoneer))
 =>
     (set-strategic-number sn-food-gatherer-percentage 53)
     (set-strategic-number sn-wood-gatherer-percentage 25)
@@ -164,12 +307,191 @@
 
 (defrule
     (up-timer-status tm-economy != timer-running)
+    (current-age == feudal-age)
+    (gold-amount >= 400)
+=>
+    (set-strategic-number sn-food-gatherer-percentage 58)
+    (set-strategic-number sn-wood-gatherer-percentage 35)
+    (set-strategic-number sn-gold-gatherer-percentage 7)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (goal gl-opening 1)
+    (wood-amount < 235)
+    (gold-amount >= 150)
+=>
+    (set-strategic-number sn-food-gatherer-percentage 46)
+    (set-strategic-number sn-wood-gatherer-percentage 46)
+    (set-strategic-number sn-gold-gatherer-percentage 8)
+    (set-strategic-number sn-stone-gatherer-percentage 0)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (goal gl-expand 1)
+=>
+    (set-strategic-number sn-food-gatherer-percentage 40)
+    (set-strategic-number sn-wood-gatherer-percentage 37)
+    (set-strategic-number sn-gold-gatherer-percentage 13)
+    (set-strategic-number sn-stone-gatherer-percentage 10)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
     (goal gl-water rr-sea)
     (unit-type-count villager >= 7)
     (goal gl-saving 0)
 =>
     (up-modify-sn sn-food-gatherer-percentage c:- 10)
     (up-modify-sn sn-wood-gatherer-percentage c:+ 10)
+)
+
+; Begin the first castle reserve before the enemy's Imperial army arrives.
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (goal gl-map rr-arabia)
+    (current-age == feudal-age)
+    (unit-type-count villager >= 20)
+    (stone-amount < 300)
+=>
+    (up-modify-sn sn-food-gatherer-percentage c:- 4)
+    (up-modify-sn sn-gold-gatherer-percentage c:- 2)
+    (up-modify-sn sn-stone-gatherer-percentage c:+ 6)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (goal gl-map rr-arabia)
+    (current-age >= castle-age)
+    (unit-type-count villager >= 30)
+    (building-type-count-total castle == 0)
+    (up-pending-objects c: castle == 0)
+    (goal gl-expand 0)
+    (stone-amount < 650)
+=>
+    (up-modify-sn sn-food-gatherer-percentage c:- 6)
+    (up-modify-sn sn-stone-gatherer-percentage c:+ 6)
+)
+
+; Transfer existing shares, rather than stacking extra gatherers above 100%.
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (current-age >= castle-age)
+    (or (stone-amount >= 750)
+        (or (and (goal gl-expand 1) (stone-amount >= 100))
+            (and (building-type-count castle >= 2) (stone-amount >= 300))))
+=>
+    (up-modify-sn sn-wood-gatherer-percentage s:+ sn-stone-gatherer-percentage)
+    (set-strategic-number sn-stone-gatherer-percentage 0)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (current-age >= castle-age)
+    (food-amount >= 850)
+    (wood-amount < 275)
+=>
+    (up-modify-sn sn-food-gatherer-percentage c:- 12)
+    (up-modify-sn sn-wood-gatherer-percentage c:+ 12)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (current-age >= castle-age)
+    (food-amount >= 850)
+    (gold-amount < 250)
+=>
+    (up-modify-sn sn-food-gatherer-percentage c:- 8)
+    (up-modify-sn sn-gold-gatherer-percentage c:+ 8)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (current-age >= castle-age)
+    (wood-amount >= 550)
+    (gold-amount < 200)
+=>
+    (up-modify-sn sn-wood-gatherer-percentage c:- 8)
+    (up-modify-sn sn-gold-gatherer-percentage c:+ 8)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (current-age >= castle-age)
+    (food-amount >= 200)
+    (gold-amount >= 850)
+    (wood-amount < 275)
+=>
+    (up-modify-sn sn-gold-gatherer-percentage c:- 8)
+    (up-modify-sn sn-wood-gatherer-percentage c:+ 8)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (current-age >= castle-age)
+    (food-amount < 200)
+    (wood-amount > 550)
+=>
+    (up-modify-sn sn-wood-gatherer-percentage c:- 10)
+    (up-modify-sn sn-food-gatherer-percentage c:+ 10)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (current-age >= castle-age)
+    (food-amount < 200)
+    (gold-amount > 550)
+    (wood-amount <= 550)
+=>
+    (up-modify-sn sn-gold-gatherer-percentage c:- 10)
+    (up-modify-sn sn-food-gatherer-percentage c:+ 10)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (goal gl-relief 1)
+=>
+    (set-strategic-number sn-food-gatherer-percentage 56)
+    (set-strategic-number sn-wood-gatherer-percentage 39)
+    (set-strategic-number sn-gold-gatherer-percentage 5)
+    (set-strategic-number sn-stone-gatherer-percentage 0)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (goal gl-gold-paused 1)
+=>
+    (up-modify-sn sn-food-gatherer-percentage c:+ 5)
+    (set-strategic-number sn-gold-gatherer-percentage 0)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (goal gl-relief 1)
+    (or (goal gl-market-reserve 1) (wood-amount < 100))
+=>
+    (up-modify-sn sn-food-gatherer-percentage c:- 10)
+    (up-modify-sn sn-wood-gatherer-percentage c:+ 10)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (goal gl-relief 1)
+    (wood-amount >= 300)
+    (food-amount < 300)
+=>
+    (up-modify-sn sn-wood-gatherer-percentage c:- 12)
+    (up-modify-sn sn-food-gatherer-percentage c:+ 12)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (goal gl-relief 1)
+    (stone-amount < 175)
+=>
+    (up-modify-sn sn-wood-gatherer-percentage c:- 4)
+    (set-strategic-number sn-stone-gatherer-percentage 4)
 )
 
 (defrule
@@ -180,6 +502,15 @@
     (set-strategic-number sn-wood-gatherer-percentage 60)
     (set-strategic-number sn-gold-gatherer-percentage 0)
     (set-strategic-number sn-stone-gatherer-percentage 30)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (building-type-count-total town-center == 0)
+    (stone-amount >= 100)
+=>
+    (set-strategic-number sn-wood-gatherer-percentage 90)
+    (set-strategic-number sn-stone-gatherer-percentage 0)
 )
 
 (defrule
@@ -226,6 +557,26 @@
     (set-strategic-number sn-camp-max-distance 50)
 )
 
+; A distant gold mine must not draw the builders past the front line.
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (goal gl-map rr-arabia)
+    (goal gl-alert 0)
+    (current-age >= castle-age)
+=>
+    (set-strategic-number sn-camp-max-distance 24)
+)
+
+(defrule
+    (up-timer-status tm-economy != timer-running)
+    (goal gl-map rr-arabia)
+    (goal gl-alert 0)
+    (current-age == imperial-age)
+    (soldier-count >= 24)
+=>
+    (set-strategic-number sn-camp-max-distance 35)
+)
+
 (defrule
     (up-timer-status tm-economy != timer-running)
     (unit-type-count villager >= 12)
@@ -270,7 +621,8 @@
 
 (defrule
     (up-timer-status tm-market != timer-running)
-    (building-type-count-total town-center == 0)
+    (or (building-type-count-total town-center == 0)
+        (and (goal gl-expand 1) (gold-amount >= 400)))
     (stone-amount < 100)
     (can-buy-commodity stone)
 =>
@@ -280,12 +632,107 @@
 
 (defrule
     (up-timer-status tm-market != timer-running)
-    (wood-amount < 80)
-    (gold-amount > 400)
+    (goal gl-relief 1)
+    (gold-amount >= 450)
+    (wood-amount < 125)
+    (or (food-amount >= 150) (goal gl-last-buy 1))
+    (can-buy-commodity wood)
+=>
+    (buy-commodity wood)
+    (set-goal gl-last-buy 2)
+    (enable-timer tm-market 8)
+)
+
+(defrule
+    (up-timer-status tm-market != timer-running)
+    (goal gl-relief 1)
+    (gold-amount >= 450)
+    (food-amount < 450)
+    (can-buy-commodity food)
+=>
+    (buy-commodity food)
+    (set-goal gl-last-buy 1)
+    (enable-timer tm-market 8)
+)
+
+(defrule
+    (up-timer-status tm-market != timer-running)
+    (current-age == feudal-age)
+    (goal gl-saving 1)
+    (gold-amount >= 550)
+    (food-amount < 800)
+    (can-buy-commodity food)
+=>
+    (buy-commodity food)
+    (enable-timer tm-market 8)
+)
+
+(defrule
+    (up-timer-status tm-market != timer-running)
+    (goal gl-map rr-arabia)
+    (current-age >= castle-age)
+    (building-type-count town-center >= 2)
+    (building-type-count-total castle == 0)
+    (up-pending-objects c: castle == 0)
+    (stone-amount >= 550)
+    (stone-amount < 650)
+    (wood-amount >= 150)
+    (gold-amount >= 300)
+    (can-buy-commodity stone)
+=>
+    (buy-commodity stone)
+    (enable-timer tm-market 12)
+)
+
+(defrule
+    (up-timer-status tm-market != timer-running)
+    (or (and (building-type-count-total town-center == 0)
+             (and (stone-amount >= 100) (wood-amount < 275)))
+        (and (goal gl-alert 1) (and (current-age >= castle-age)
+             (and (gold-amount >= 200) (wood-amount < 125)))))
+    (can-buy-commodity wood)
+=>
+    (buy-commodity wood)
+    (enable-timer tm-market 8)
+)
+
+(defrule
+    (up-timer-status tm-market != timer-running)
+    (current-age >= castle-age)
+    (building-type-count town-center > 0)
+    (food-amount < 150)
+    (or (gold-amount >= 350) (and (goal gl-alert 1) (gold-amount >= 200)))
+    (can-buy-commodity food)
+=>
+    (buy-commodity food)
+    (enable-timer tm-market 10)
+)
+
+(defrule
+    (up-timer-status tm-market != timer-running)
+    (or (wood-amount < 80)
+        (or (and (current-age >= castle-age) (wood-amount < 150))
+            (and (wood-amount < 275)
+                 (or (goal gl-expand 1) (building-type-count-total town-center == 0)))))
+    (or (gold-amount >= 400)
+        (and (goal gl-expand 1) (gold-amount >= 260)))
     (can-buy-commodity wood)
 =>
     (buy-commodity wood)
     (enable-timer tm-market 12)
+)
+
+; Leave 650 for the first castle and 100 for a replacement TC, even after a sale.
+(defrule
+    (up-timer-status tm-market != timer-running)
+    (current-age >= castle-age)
+    (stone-amount >= 850)
+    (or (gold-amount < 200)
+        (and (gold-amount < 400) (or (food-amount < 150) (wood-amount < 150))))
+    (can-sell-commodity stone)
+=>
+    (sell-commodity stone)
+    (enable-timer tm-market 8)
 )
 
 (defrule
@@ -302,7 +749,8 @@
 (defrule
     (up-timer-status tm-market != timer-running)
     (or (gold-amount < 250)
-        (and (goal gl-saving 1) (gold-amount < 800)))
+        (or (and (goal gl-saving 1) (gold-amount < 800))
+            (and (wood-amount < 150) (gold-amount < 400))))
     (food-amount > 1050)
     (can-sell-commodity food)
 =>

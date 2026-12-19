@@ -1,7 +1,13 @@
-; Counter production comes before the main unit so it can use a busy range.
+; Fill the screen independently of the main line. Do not queue a second primary.
 (defrule
     (goal gl-army-budget 1)
-    (or (goal gl-vs-horses 1) (and (goal gl-alert 1) (unit-type-count spearman-line < 2)))
+    (not (goal gl-main spearman-line))
+    (or (goal gl-vs-horses 1) (or (and (goal gl-alert 1) (unit-type-count spearman-line < 2))
+        (and (unit-type-count-total spearman-line g:< gl-screen)
+             (or (goal gl-plan rr-pike-gun) (or (goal gl-plan rr-counters)
+                 (and (goal gl-yard archery-range) (current-age >= castle-age)))))))
+    (or (current-age == feudal-age) (or (not (or (civ-selected turkish) (civ-selected gurjaras)))
+        (not (unit-available camel-line))))
     (unit-type-count-total spearman-line g:< gl-counter-limit)
     (can-train spearman-line)
 =>
@@ -10,7 +16,8 @@
 
 (defrule
     (goal gl-army-budget 1)
-    (goal gl-vs-ranged 1)
+    (or (goal gl-vs-ranged 1) (and (goal gl-plan rr-counters)
+        (unit-type-count-total skirmisher-line g:< gl-screen)))
     (unit-type-count-total skirmisher-line g:< gl-counter-limit)
     (can-train skirmisher-line)
 =>
@@ -19,11 +26,63 @@
 
 (defrule
     (goal gl-army-budget 1)
-    (goal gl-vs-horses 1)
+    (or (goal gl-vs-horses 1) (and (unit-type-count-total monk < 2)
+        (or (goal gl-plan rr-eagles) (or (civ-selected lithuanians) (civ-selected rr-muisca)))))
     (unit-type-count-total monk < 3)
     (can-train monk)
 =>
     (train monk)
+)
+
+; Support a melee front against pikes even where crossbow is absent.
+(defrule
+    (goal gl-army-budget 1)
+    (current-age >= castle-age)
+    (not (goal gl-yard archery-range))
+    (or (up-timer-status tm-spears == timer-running)
+        (and (goal gl-yard barracks) (goal gl-vs-ranged 0)))
+    (unit-type-count-total scorpion-line g:< gl-screen)
+    (unit-type-count-total scorpion-line < 4)
+    (can-train scorpion-line)
+=>
+    (train scorpion-line)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (not (goal gl-main scout-cavalry-line))
+    (or (current-age >= castle-age) (unit-type-count-total scout-cavalry-line < 3))
+    (or (and (goal gl-light-screen 1)
+             (and (unit-type-count-total scout-cavalry-line < 6)
+                  (or (goal gl-alert 1) (food-amount >= 140))))
+        (and (goal gl-light-screen 0)
+             (and (up-timer-status tm-skirmishers == timer-running)
+             (and (up-timer-status tm-spears != timer-running)
+             (and (goal gl-yard archery-range) (not (goal gl-plan rr-pike-gun)))))))
+    (unit-type-count-total scout-cavalry-line g:< gl-screen)
+    (can-train scout-cavalry-line)
+=>
+    (train scout-cavalry-line)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (goal gl-plan rr-pike-gun)
+    (or (goal gl-vs-ranged 1) (up-timer-status tm-skirmishers == timer-running))
+    (unit-type-count-total rr-wagon-line < 3)
+    (can-train rr-wagon-line)
+=>
+    (train rr-wagon-line)
+)
+
+(defrule
+    (goal gl-army-budget 1)
+    (current-age == imperial-age)
+    (or (goal gl-powder 1) (or (goal gl-fortified 1) (goal gl-map rr-forest)))
+    (unit-type-count-total rr-bombard-line < 4)
+    (can-train rr-bombard-line)
+=>
+    (train rr-bombard-line)
 )
 
 (defrule
@@ -46,7 +105,10 @@
 
 (defrule
     (goal gl-army-budget 1)
-    (or (goal gl-fortified 1) (soldier-count >= 14))
+    (or (goal gl-fortified 1) (and (goal gl-expand 0)
+        (or (soldier-count >= 14) (and (soldier-count >= 5)
+            (up-timer-status tm-shooters == timer-running)))))
+    (unit-type-count rr-bombard-line == 0)
     (unit-type-count-total battering-ram-line < 3)
     (can-train battering-ram-line)
 =>
@@ -55,7 +117,10 @@
 
 (defrule
     (goal gl-army-budget 1)
-    (or (goal gl-fortified 1) (soldier-count >= 14))
+    (or (goal gl-fortified 1) (and (goal gl-expand 0)
+        (or (soldier-count >= 14) (and (soldier-count >= 5)
+            (up-timer-status tm-shooters == timer-running)))))
+    (unit-type-count rr-bombard-line == 0)
     (unit-type-count-total armored-elephant-line < 3)
     (can-train armored-elephant-line)
 =>
@@ -64,26 +129,44 @@
 
 (defrule
     (goal gl-army-budget 1)
-    (or (goal gl-vs-ranged 1) (enemy-buildings-in-town))
+    (or (goal gl-vs-ranged 1) (or (enemy-buildings-in-town)
+        (or (up-timer-status tm-skirmishers == timer-running)
+            (and (goal gl-map rr-forest) (soldier-count >= 10)))))
     (unit-type-count-total mangonel-line < 3)
     (can-train mangonel-line)
 =>
     (train mangonel-line)
 )
 
+(defrule
+    (goal gl-army-budget 1)
+    (or (goal gl-vs-ranged 1) (or (up-timer-status tm-skirmishers == timer-running)
+        (enemy-buildings-in-town)))
+    (unit-type-count-total rr-rocket-line < 3)
+    (can-train rr-rocket-line)
+=>
+    (train rr-rocket-line)
+)
+
 ; A finite Feudal commitment leaves enough resources for the Castle transition.
 (defrule
     (goal gl-army-budget 1)
+    (or (not (goal gl-main spearman-line)) (unit-type-count-total spearman-line g:< gl-counter-limit))
+    (or (not (goal gl-main spearman-line)) (or (goal gl-vs-horses 1)
+        (unit-type-count-total spearman-line g:< gl-screen)))
     (or (current-age >= castle-age) (or (goal gl-alert 1) (soldier-count < 10)))
     (or (not (goal gl-water rr-sea)) (or (goal gl-alert 1) (soldier-count < 18)))
-    (up-can-train 0 g: gl-main)
+    (up-can-train gl-no-escrow g: gl-main)
 =>
-    (up-train 0 g: gl-main)
+    (up-train gl-no-escrow g: gl-main)
 )
 
 (defrule
     (goal gl-army-budget 1)
     (current-age >= castle-age)
+    (not (goal gl-plan rr-pike-gun))
+    (goal gl-light-screen 0)
+    (up-timer-status tm-spears != timer-running)
     (gold-amount < 55)
     (food-amount >= 180)
     (unit-type-count-total scout-cavalry-line < 24)
@@ -108,6 +191,7 @@
     (current-age >= castle-age)
     (gold-amount < 50)
     (food-amount >= 120)
+    (not (goal gl-main spearman-line))
     (unit-type-count-total spearman-line < 30)
     (can-train spearman-line)
 =>

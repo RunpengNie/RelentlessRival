@@ -11,7 +11,10 @@ MARKER = re.compile(r"\bRR:(?:P([1-8]):([A-Z]+)|([A-Z]+)=(-?\d+))\b")
 REQUIRED = ("START", "ECO", "FEUDAL", "CASTLE", "ATTACK")
 COLUMNS = ("SEC", "PLAYER", "EVENT", "CIV", "CAP", "ROLE", "CLOSED", "WATER", "AGE",
            "VILS", "TCS", "ARMY", "WARSHIPS", "FISHERS", "CARTS", "FOOD", "WOOD",
-           "GOLD", "STONE", "ALERT", "SAVING", "SIEGE", "TARGET", "ALLY", "GROUP")
+           "GOLD", "STONE", "ALERT", "SAVING", "SIEGE", "TARGET", "ALLY", "GROUP",
+           "PLAN", "TYPE", "X", "Y", "PHASE", "GUARDED", "FRONT", "ENEMY", "ENGINES", "CAUSE",
+           "RAID", "ECONOMIC", "FILTERED", "STORED", "CASTLES", "TOWERS", "WALLS", "BATTERY", "VICTIM",
+           "RESOURCE")
 
 
 def records(lines):

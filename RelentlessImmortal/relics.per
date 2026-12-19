@@ -1,0 +1,279 @@
+; Reserve one monk, not a whole monastery. The host excludes this ID from
+; combat selection until the next scan can renew the assignment.
+(defconst rim-relic-stage 750)
+(defconst rim-relic-x 751)
+(defconst rim-relic-y 752)
+(defconst rim-relic-id 753)
+(defconst rim-relic-slot 754)
+(defconst rim-relic-focus 755)
+(defconst rim-relic-foe 756)
+(defconst rim-church-x 757)
+(defconst rim-church-y 758)
+(defconst rim-church-id 759)
+(defconst rim-previous 760)
+(defconst rim-held 761)
+(defconst rim-last-held 762)
+(defconst rim-relic-timer 90)
+(defconst rim-trip-timer 91)
+(defconst rim-relic 285)
+(defconst rim-carrier 286)
+
+(defrule
+    (true)
+=>
+    (set-goal rim-courier -1)
+    (set-goal rim-relic-stage 0)
+    (set-goal rim-relic-slot 0)
+    (set-goal rim-last-held 0)
+    (disable-self)
+)
+
+(defrule
+    (current-age >= castle-age)
+    (building-type-count town-center > 0)
+    (up-timer-status rim-relic-timer != timer-running)
+=>
+    (enable-timer rim-relic-timer 8)
+    (set-goal rim-touch 1)
+    (up-modify-goal rim-relic-focus s:= sn-focus-player-number)
+    (up-modify-goal rim-previous g:= rim-courier)
+    (set-goal rim-courier -1)
+    (up-get-fact 0 0 rim-time)
+    (up-get-fact 34 7 rim-held)
+    (up-full-reset-search)
+    (up-find-local c: rim-carrier c: 1)
+    (up-get-search-state rim-local)
+    (set-goal rim-relic-stage 1)
+)
+
+(defrule
+    (goal rim-relic-stage 1)
+    (up-compare-goal rim-held g:!= rim-last-held)
+=>
+    (up-modify-goal rim-last-held g:= rim-held)
+    (up-log-data 0 "RI:P%d:RELICCOUNT" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:COUNT=%d" g: rim-held)
+)
+
+; An existing carrier comes home even during a raid. A foundation cannot
+; accept relics, and the closest completed monastery need not be the oldest.
+(defrule
+    (goal rim-relic-stage 1)
+    (up-compare-goal rim-local > 0)
+    (up-set-target-object search-local c: 0)
+=>
+    (disable-timer rim-trip-timer)
+    (up-get-object-data 0 rim-courier)
+    (up-get-point position-object rim-relic-x)
+    (up-modify-sn sn-focus-player-number g:= rim-seat)
+    (up-set-target-point rim-relic-x)
+    (up-find-remote c: monastery c: 12)
+    (up-remove-objects search-remote 19 != 2)
+    (up-clean-search search-remote 44 1)
+    (up-get-search-state rim-local)
+    (set-goal rim-relic-stage 2)
+)
+
+(defrule
+    (goal rim-relic-stage 2)
+    (up-compare-goal rim-remote > 0)
+    (up-set-target-object search-remote c: 0)
+=>
+    (up-get-point position-object rim-church-x)
+    (up-get-object-data 0 rim-church-id)
+)
+
+(defrule
+    (goal rim-relic-stage 2)
+    (up-compare-goal rim-remote > 0)
+    (up-set-target-object search-local c: 0)
+    (up-object-data 23 g:!= rim-church-id)
+    (up-path-distance rim-church-x 0 < 65535)
+    (up-set-target-object search-remote c: 0)
+=>
+    (up-target-objects 1 action-default -1 -1)
+    (up-log-data 0 "RI:P%d:RELICRETURN" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:X=%d" g: rim-church-x)
+    (up-log-data 0 "RI:Y=%d" g: rim-church-y)
+)
+
+(defrule
+    (goal rim-relic-stage 1)
+    (timer-triggered rim-trip-timer)
+=>
+    (up-modify-goal rim-relic-slot c:+ 1)
+    (set-goal rim-previous -1)
+    (disable-timer rim-trip-timer)
+)
+
+(defrule
+    (goal rim-relic-stage 1)
+    (goal rim-local 0)
+    (not (town-under-attack))
+    (up-enemy-units-in-town == 0)
+=>
+    (up-full-reset-search)
+    (up-get-point position-self rim-home-x)
+    (up-set-target-point rim-home-x)
+    (up-modify-sn sn-focus-player-number c:= 0)
+    (up-filter-distance c: -1 c: 48)
+    (up-find-remote c: rim-relic c: 16)
+    (up-remove-objects search-remote 20 != 0)
+    (up-remove-objects search-remote object-data-garrisoned > 0)
+    (up-clean-search search-remote 44 1)
+    (up-get-search-state rim-local)
+    (set-goal rim-relic-stage 3)
+)
+
+(defrule
+    (goal rim-relic-stage 3)
+    (up-compare-goal rim-relic-slot g:>= rim-remote)
+=>
+    (set-goal rim-relic-slot 0)
+)
+
+(defrule
+    (goal rim-relic-stage 3)
+    (up-compare-goal rim-remote > 0)
+    (up-set-target-object search-remote g: rim-relic-slot)
+=>
+    (up-get-point position-object rim-relic-x)
+    (up-get-object-data 0 rim-relic-id)
+    (set-goal rim-relic-stage 4)
+)
+
+(defrule
+    (goal rim-relic-stage 4)
+    (up-point-explored rim-relic-x != 0)
+=>
+    (up-find-player enemy find-closest rim-relic-foe)
+    (up-full-reset-search)
+    (up-set-target-point rim-relic-x)
+    (set-goal rim-remote 0)
+    (set-goal rim-relic-stage 5)
+)
+
+(defrule
+    (goal rim-relic-stage 5)
+    (or (up-compare-goal rim-relic-foe < 1) (up-compare-goal rim-relic-foe > 8))
+=>
+    (up-find-player enemy bf-ordered rim-relic-foe)
+)
+
+(defrule
+    (goal rim-relic-stage 5)
+    (up-compare-goal rim-relic-foe >= 1)
+    (up-compare-goal rim-relic-foe <= 8)
+=>
+    (up-modify-sn sn-focus-player-number g:= rim-relic-foe)
+    (up-filter-distance c: -1 c: 14)
+    (up-find-remote c: town-center c: 1)
+    (up-find-remote c: castle c: 1)
+    (up-find-remote c: 952 c: 1)
+    (up-filter-include 4 -1 -1 -1)
+    (up-filter-distance c: -1 c: 10)
+    (up-find-remote c: -1 c: 1)
+    (up-get-search-state rim-local)
+)
+
+(defrule
+    (goal rim-relic-stage 5)
+    (goal rim-remote 0)
+=>
+    (set-goal rim-relic-stage 6)
+)
+
+(defrule
+    (or (goal rim-relic-stage 2) (goal rim-relic-stage 6))
+    (building-type-count-total monastery == 0)
+    (up-pending-objects c: monastery == 0)
+    (can-build monastery)
+=>
+    (build monastery)
+)
+
+(defrule
+    (goal rim-relic-stage 6)
+    (building-type-count monastery > 0)
+    (unit-type-count-total monk == 0)
+    (up-pending-objects c: monk == 0)
+    (can-train monk)
+=>
+    (train monk)
+)
+
+(defrule
+    (goal rim-relic-stage 6)
+    (building-type-count monastery > 0)
+    (unit-type-count monk > 0)
+=>
+    (up-full-reset-search)
+    (up-set-target-point rim-relic-x)
+    (up-find-local c: monk c: 16)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-remove-objects search-local 35 > 0)
+    (up-remove-objects search-local 5 == 603)
+    (up-remove-objects search-local 5 == 604)
+    (up-remove-objects search-local object-data-hitpoints < 25)
+    (up-clean-search search-local 44 1)
+    (set-goal rim-relic-stage 7)
+)
+
+(defrule
+    (goal rim-relic-stage 7)
+    (up-compare-goal rim-previous > 0)
+=>
+    (up-remove-objects search-local 0 g:!= rim-previous)
+)
+
+(defrule
+    (goal rim-relic-stage 7)
+    (up-set-target-object search-local c: 0)
+    (up-path-distance rim-relic-x 0 <= 60)
+=>
+    (up-remove-objects search-local -1 >= 1)
+    (up-get-object-data 0 rim-courier)
+    (up-modify-sn sn-focus-player-number c:= 0)
+    (up-add-object-by-id search-remote g: rim-relic-id)
+    (up-get-search-state rim-local)
+    (set-goal rim-relic-stage 8)
+)
+
+(defrule
+    (goal rim-relic-stage 8)
+    (up-timer-status rim-trip-timer != timer-running)
+=>
+    (enable-timer rim-trip-timer 90)
+)
+
+(defrule
+    (goal rim-relic-stage 8)
+    (up-compare-goal rim-remote > 0)
+    (up-set-target-object search-local c: 0)
+    (up-object-data 23 g:!= rim-relic-id)
+    (up-set-target-object search-remote c: 0)
+    (up-object-data 20 == 0)
+=>
+    (up-target-objects 1 action-default -1 -1)
+    (up-log-data 0 "RI:P%d:RELICPICK" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:X=%d" g: rim-relic-x)
+    (up-log-data 0 "RI:Y=%d" g: rim-relic-y)
+)
+
+(defrule
+    (or (goal rim-relic-stage 4) (or (goal rim-relic-stage 5) (goal rim-relic-stage 7)))
+=>
+    (up-modify-goal rim-relic-slot c:+ 1)
+    (disable-timer rim-trip-timer)
+)
+
+(defrule
+    (up-compare-goal rim-relic-stage > 0)
+=>
+    (up-full-reset-search)
+    (up-modify-sn sn-focus-player-number g:= rim-relic-focus)
+    (set-goal rim-relic-stage 0)
+)

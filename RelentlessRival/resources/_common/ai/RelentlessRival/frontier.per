@@ -1,0 +1,638 @@
+; Leave the normal camp radius local. Only the surveyed site may go beyond it.
+(defrule
+    (goal gl-map rr-arabia)
+    (goal gl-phase rr-idle)
+    (goal gl-alert 0)
+    (soldier-count >= 8)
+    (strategic-number sn-number-explore-groups < 2)
+=>
+    (set-strategic-number sn-number-explore-groups 2)
+)
+
+(defrule
+    (goal gl-map rr-arabia)
+    (or (goal gl-alert 1) (soldier-count < 6))
+    (strategic-number sn-number-explore-groups > 1)
+=>
+    (set-strategic-number sn-number-explore-groups 1)
+)
+
+(defrule
+    (up-compare-goal gl-frontier > 0)
+    (or (building-type-count town-center == 0) (or (timer-triggered tm-outbound)
+        (and (goal gl-infill 0) (or (goal gl-alert 1) (or (town-under-attack) (soldier-count < 4))))))
+=>
+    (set-goal gl-frontier 0)
+)
+
+; Recheck the route both when a scout arrives and when a foundation finishes.
+(defrule
+    (goal gl-frontier 7)
+    (up-point-explored gl-patch-x == 15)
+    (up-point-explored gl-out-x == 15)
+=>
+    (set-goal gl-frontier 4)
+)
+
+(defrule
+    (goal gl-frontier 8)
+    (up-timer-status tm-ground != timer-running)
+=>
+    (enable-timer tm-ground 4)
+    (up-full-reset-search)
+    (up-set-target-point gl-out-x)
+    (up-filter-distance c: -1 c: 2)
+    (up-find-local g: gl-out-camp c: 1)
+    (up-get-search-state gl-local-count)
+    (up-full-reset-search)
+    (set-goal gl-frontier 9)
+)
+
+(defrule
+    (goal gl-frontier 9)
+    (goal gl-local-count 0)
+=>
+    (set-goal gl-frontier 8)
+)
+
+(defrule
+    (goal gl-frontier 9)
+=>
+    (set-goal gl-out-built 1)
+    (set-goal gl-frontier 4)
+    (up-log-data 0 "RR:P%d:CAMPREADY" g: gl-seat)
+    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
+    (up-log-data 0 "RR:RESOURCE=%d" g: gl-deposit)
+    (up-log-data 0 "RR:X=%d" g: gl-out-x)
+    (up-log-data 0 "RR:Y=%d" g: gl-out-y)
+)
+
+; Miners are already here. Do not send extra villagers through the raid.
+(defrule
+    (goal gl-infill 1)
+    (goal gl-frontier 4)
+    (goal gl-out-built 1)
+=>
+    (set-goal gl-frontier 0)
+)
+
+(defrule
+    (goal gl-frontier 0)
+=>
+    (set-goal gl-infill 0)
+)
+
+; The closest gold can still be next to the old camp under an enemy tower.
+; Look for our own miners at a different, visible patch, even in Feudal and
+; during an alert. A recently completed stone camp isn't a gold dropsite.
+(defrule
+    (goal gl-map rr-arabia)
+    (goal gl-frontier 0)
+    (current-age == feudal-age)
+    (building-type-count town-center > 0)
+    (up-compare-goal gl-home-x >= 0)
+    (up-compare-goal gl-home-y >= 0)
+    (building-type-count mining-camp > 0)
+    (building-type-count-total mining-camp < 4)
+    (up-get-fact rr-fact-buildings mining-camp gl-out-count)
+    (building-type-count-total mining-camp g:== gl-out-count)
+    (up-timer-status tm-infill != timer-running)
+    (up-pending-objects c: mining-camp == 0)
+    (wood-amount >= 100)
+    (can-build mining-camp)
+=>
+    (enable-timer tm-infill 6)
+    (up-full-reset-search)
+    (up-set-target-point gl-home-x)
+    (up-filter-distance c: 7 c: 36)
+    (up-find-local c: villager-class c: 80)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-remove-objects search-local 71 != 3)
+    (up-remove-objects search-local 7 != 932)
+    (up-remove-objects search-local 23 <= 0)
+    (up-clean-search search-local rr-object-distance rr-search-descending)
+    (up-get-search-state gl-local-count)
+    (set-goal gl-frontier 15)
+)
+
+(defrule
+    (goal gl-frontier 15)
+    (up-compare-goal gl-local-count > 0)
+    (up-modify-goal gl-miner-index g:mod gl-local-count)
+    (up-set-target-object search-local g: gl-miner-index)
+=>
+    (up-get-point position-object gl-miner-x)
+    (up-get-object-data 23 gl-out-count)
+    (up-modify-goal gl-miner-index c:+ 1)
+    (up-full-reset-search)
+    (up-set-target-point gl-miner-x)
+    (up-filter-distance c: -1 c: 5)
+    (up-filter-status c: 3 c: 0)
+    (up-find-resource c: gold c: 16)
+    (up-remove-objects search-remote 0 g:!= gl-out-count)
+    (up-get-search-state gl-local-count)
+    (set-goal gl-frontier 16)
+)
+
+(defrule
+    (goal gl-frontier 16)
+    (goal gl-remote-count 1)
+=>
+    (enable-timer tm-outbound 20)
+    (set-goal gl-infill 1)
+    (set-goal gl-out-range 10)
+    (set-goal gl-out-built 0)
+    (set-goal gl-out-camp mining-camp)
+    (set-goal gl-deposit 3)
+    (set-goal gl-deposit-status 3)
+    (set-goal gl-out-count 0)
+    (set-goal gl-frontier 2)
+)
+
+(defrule
+    (goal gl-map rr-arabia)
+    (goal gl-frontier 0)
+    (goal gl-alert 0)
+    (goal gl-expand 0)
+    (goal gl-saving 0)
+    (not (town-under-attack))
+    (up-timer-status tm-frontier != timer-running)
+    (up-timer-status tm-camp != timer-running)
+    (current-age >= castle-age)
+    (building-type-count town-center > 0)
+    (up-compare-goal gl-home-x >= 0)
+    (up-compare-goal gl-home-y >= 0)
+    (unit-type-count villager >= 30)
+    (soldier-count >= 6)
+    (wood-amount >= 180)
+    (or (can-build mining-camp) (or (can-build lumber-camp) (can-build rr-settlement)))
+=>
+    (enable-timer tm-frontier 12)
+    (enable-timer tm-outbound 55)
+    (set-goal gl-out-range 36)
+    (set-goal gl-out-built 0)
+    (set-goal gl-out-camp mining-camp)
+    (set-goal gl-deposit-status 3)
+    (set-goal gl-deposit 0)
+    (set-goal gl-frontier 1)
+)
+
+(defrule
+    (goal gl-frontier 1)
+    (or (and (up-get-fact rr-fact-buildings mining-camp gl-out-count)
+             (building-type-count-total mining-camp g:> gl-out-count))
+        (or (and (up-get-fact rr-fact-buildings lumber-camp gl-out-count)
+                 (building-type-count-total lumber-camp g:> gl-out-count))
+            (and (up-get-fact rr-fact-buildings rr-settlement gl-out-count)
+                 (building-type-count-total rr-settlement g:> gl-out-count))))
+=>
+    (set-goal gl-frontier 0)
+)
+
+(defrule
+    (goal gl-frontier 1)
+    (current-age == imperial-age)
+    (soldier-count >= 16)
+=>
+    (set-goal gl-out-range 46)
+)
+
+; Gold is the fallback, but a covered or inaccessible mine must not starve
+; the search for another patch, a new wood line or stone.
+(defrule
+    (goal gl-frontier 1)
+    (or (gold-amount < 600) (dropsite-min-distance gold >= 5))
+=>
+    (set-goal gl-deposit 3)
+)
+
+(defrule
+    (goal gl-frontier 1)
+    (or (goal gl-out-cycle 1) (goal gl-deposit 0))
+    (or (wood-amount < 500) (dropsite-min-distance wood >= 5))
+=>
+    (set-goal gl-deposit 1)
+    (set-goal gl-deposit-status 2)
+    (set-goal gl-out-camp lumber-camp)
+)
+
+(defrule
+    (goal gl-frontier 1)
+    (or (goal gl-out-cycle 2) (goal gl-deposit 0))
+    (stone-amount < 650)
+=>
+    (set-goal gl-deposit 2)
+    (set-goal gl-deposit-status 3)
+    (set-goal gl-out-camp mining-camp)
+)
+
+(defrule
+    (goal gl-frontier 1)
+    (building-available rr-settlement)
+=>
+    (set-goal gl-out-camp rr-settlement)
+)
+
+(defrule
+    (goal gl-frontier 1)
+=>
+    (up-modify-goal gl-out-count g:= gl-out-index)
+    (up-modify-goal gl-out-cycle c:+ 1)
+    (up-modify-goal gl-out-cycle c:mod 3)
+)
+
+(defrule
+    (goal gl-frontier 1)
+    (goal gl-out-cycle 0)
+=>
+    (up-modify-goal gl-out-index c:+ 1)
+)
+
+(defrule
+    (goal gl-frontier 1)
+    (up-compare-goal gl-deposit > 0)
+    (up-object-type-count-total g: gl-out-camp >= 1)
+    (up-object-type-count-total g: gl-out-camp < 8)
+    (up-pending-objects g: gl-out-camp == 0)
+    (up-can-build gl-no-escrow g: gl-out-camp)
+=>
+    (up-full-reset-search)
+    (up-set-target-point gl-home-x)
+    (up-filter-distance c: 16 g: gl-out-range)
+    (up-filter-status g: gl-deposit-status c: 0)
+    (up-find-resource g: gl-deposit c: 48)
+    (up-remove-objects search-remote 32 > 1)
+    (up-clean-search search-remote rr-object-distance rr-search-ascending)
+    (up-get-search-state gl-local-count)
+    (set-goal gl-frontier 2)
+)
+
+(defrule
+    (goal gl-frontier 2)
+    (up-compare-goal gl-remote-count > 0)
+    (up-modify-goal gl-out-count g:mod gl-remote-count)
+    (up-set-target-object search-remote g: gl-out-count)
+=>
+    (up-get-point position-object gl-patch-x)
+    (up-copy-point gl-out-x gl-patch-x)
+    (up-lerp-tiles gl-out-x gl-home-x c: 2)
+    (up-copy-point gl-route-x gl-home-x)
+    (up-lerp-percent gl-route-x gl-out-x c: 50)
+    (up-full-reset-search)
+    (up-set-target-point gl-patch-x)
+    (up-filter-distance c: -1 c: 7)
+    (up-find-local c: town-center c: 1)
+    (up-find-local c: mule-cart c: 1)
+    (up-find-local g: gl-out-camp c: 1)
+    (up-filter-status c: 0 c: 0)
+    (up-reset-search 1 0 0 0)
+    (up-find-status-local g: gl-out-camp c: 1)
+    (up-get-search-state gl-local-count)
+    (set-goal gl-frontier 3)
+)
+
+(defrule
+    (goal gl-frontier 3)
+    (goal gl-infill 1)
+    (goal gl-local-count 0)
+    (up-point-explored gl-patch-x == 15)
+=>
+    (up-copy-point gl-route-x gl-miner-x)
+    (up-cross-tiles gl-out-x gl-home-x g: gl-infill-side)
+    (up-bound-point gl-out-x gl-out-x)
+    (up-modify-goal gl-infill-side c:+ 2)
+)
+
+(defrule
+    (up-compare-goal gl-infill-side > 2)
+=>
+    (set-goal gl-infill-side -2)
+)
+
+(defrule
+    (goal gl-frontier 3)
+    (goal gl-local-count 0)
+    (up-point-explored gl-patch-x != 0)
+    (up-point-explored gl-out-x != 0)
+    (up-point-explored gl-route-x != 0)
+    (or (goal gl-infill 0) (and (up-point-explored gl-patch-x == 15)
+        (and (up-point-explored gl-out-x == 15) (up-point-distance gl-patch-x gl-out-x <= 4))))
+    (up-can-build-line gl-no-escrow gl-out-x g: gl-out-camp)
+=>
+    (set-goal gl-frontier 4)
+)
+
+; One enemy per rule pass. Even in a team game no single opponent's quiet
+; approach is permission to send villagers past another player's army.
+(defrule
+    (goal gl-frontier 4)
+=>
+    (up-find-player enemy 3 gl-out-foe)
+    (up-modify-goal gl-out-first g:= gl-out-foe)
+    (set-goal gl-out-left 8)
+    (set-goal gl-frontier 5)
+)
+
+(defrule
+    (goal gl-frontier 5)
+    (or (up-compare-goal gl-out-foe < 1) (up-compare-goal gl-out-foe > 8))
+=>
+    (set-goal gl-frontier 0)
+    (up-full-reset-search)
+)
+
+(defrule
+    (goal gl-frontier 5)
+=>
+    (up-modify-goal gl-out-focus s:= sn-focus-player-number)
+    (up-modify-sn sn-focus-player-number g:= gl-out-foe)
+    (set-goal gl-remote-count 1)
+)
+
+(defrule
+    (goal gl-frontier 5)
+    (player-in-game focus-player)
+    (players-stance focus-player enemy)
+=>
+    (up-full-reset-search)
+    (up-set-target-point gl-out-x)
+    (up-filter-distance c: -1 c: 14)
+    (up-find-remote c: castle c: 1)
+    (set-goal gl-frontier 17)
+)
+
+(defrule
+    (goal gl-frontier 17)
+    (goal gl-infill 1)
+=>
+    (up-filter-distance c: -1 c: 11)
+)
+
+(defrule
+    (goal gl-frontier 17)
+=>
+    (up-find-remote c: -1 c: 1)
+    (up-reset-search 0 0 1 0)
+    (up-set-target-point gl-route-x)
+    (up-filter-distance c: -1 c: 12)
+    (up-find-remote c: -1 c: 1)
+    (up-get-search-state gl-local-count)
+    (up-find-next-player enemy 3 gl-out-foe)
+    (up-modify-goal gl-out-left c:- 1)
+    (set-goal gl-frontier 5)
+)
+
+(defrule
+    (goal gl-frontier 5)
+=>
+    (up-modify-sn sn-focus-player-number g:= gl-out-focus)
+    (up-full-reset-search)
+)
+
+(defrule
+    (goal gl-frontier 5)
+    (or (up-compare-goal gl-remote-count > 0) (goal gl-out-left 0))
+=>
+    (set-goal gl-frontier 0)
+)
+
+(defrule
+    (goal gl-frontier 5)
+    (up-compare-goal gl-out-foe g:== gl-out-first)
+=>
+    (set-goal gl-frontier 6)
+)
+
+; Old map knowledge can send a scout, never a builder.
+(defrule
+    (goal gl-frontier 6)
+    (goal gl-out-built 0)
+    (goal gl-infill 0)
+    (goal gl-phase rr-idle)
+    (up-timer-status tm-support != timer-running)
+    (or (up-point-explored gl-patch-x != 15) (up-point-explored gl-out-x != 15))
+=>
+    (up-full-reset-search)
+    (up-set-target-point gl-out-x)
+    (up-find-local c: scout-cavalry-line c: 6)
+    (up-find-local c: eagle-warrior-line c: 6)
+    (up-find-local c: rr-champi-line c: 6)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-remove-objects search-local 35 > 0)
+    (up-remove-objects search-local object-data-hitpoints < 20)
+    (up-clean-search search-local rr-object-distance rr-search-ascending)
+    (up-remove-objects search-local rr-search-index >= 1)
+    (set-goal gl-frontier 10)
+)
+
+(defrule
+    (goal gl-frontier 10)
+    (up-set-target-object search-local c: 0)
+    (up-path-distance gl-out-x 0 g:<= gl-out-range)
+=>
+    (up-target-point gl-out-x rr-move -1 2)
+    (enable-timer tm-scout 45)
+    (set-goal gl-frontier 7)
+    (up-log-data 0 "RR:P%d:SURVEY" g: gl-seat)
+    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
+    (up-log-data 0 "RR:RESOURCE=%d" g: gl-deposit)
+    (up-log-data 0 "RR:X=%d" g: gl-out-x)
+    (up-log-data 0 "RR:Y=%d" g: gl-out-y)
+    (up-full-reset-search)
+)
+
+(defrule
+    (goal gl-frontier 6)
+    (up-point-explored gl-patch-x == 15)
+    (up-point-explored gl-out-x == 15)
+=>
+    (up-full-reset-search)
+    (up-set-target-point gl-out-x)
+    (up-filter-distance c: -1 c: 2)
+    (up-find-local g: gl-out-camp c: 1)
+    (up-get-search-state gl-local-count)
+    (up-modify-goal gl-out-count g:= gl-local-count)
+    (up-filter-distance c: -1 c: 5)
+    (up-filter-status g: gl-deposit-status c: 0)
+    (up-find-resource g: gl-deposit c: 12)
+    (up-clean-search search-remote rr-object-distance rr-search-ascending)
+    (up-get-search-state gl-local-count)
+    (set-goal gl-frontier 11)
+)
+
+(defrule
+    (goal gl-frontier 11)
+    (goal gl-out-built 0)
+    (or (and (goal gl-infill 1) (wood-amount >= 100))
+        (and (goal gl-saving 0) (and (goal gl-expand 0)
+             (and (up-timer-status tm-camp != timer-running) (wood-amount >= 180)))))
+    (or (not (goal gl-out-camp rr-settlement)) (wood-amount >= 225))
+    (up-pending-objects g: gl-out-camp == 0)
+    (up-can-build gl-no-escrow g: gl-out-camp)
+=>
+    (set-goal gl-frontier 18)
+)
+
+(defrule
+    (goal gl-frontier 18)
+    (up-compare-goal gl-remote-count > 0)
+    (or (not (goal gl-deposit 1)) (up-compare-goal gl-remote-count >= 5))
+=>
+    (up-filter-distance c: -1 c: 7)
+    (up-reset-search 1 0 0 0)
+    (up-find-local g: gl-out-camp c: 1)
+    (up-find-local c: town-center c: 1)
+    (up-find-local c: mule-cart c: 1)
+    (up-filter-status c: 0 c: 0)
+    (up-find-status-local g: gl-out-camp c: 1)
+    (up-get-search-state gl-local-count)
+    (set-goal gl-frontier 12)
+)
+
+(defrule
+    (goal gl-frontier 12)
+    (goal gl-local-count 0)
+=>
+    (up-full-reset-search)
+    (up-set-target-point gl-out-x)
+    (up-filter-distance c: -1 g: gl-out-range)
+    (up-find-local c: villager-class c: 40)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-remove-objects search-local 35 > 0)
+    (up-remove-objects search-local 5 == 602)
+    (up-remove-objects search-local 7 == 949)
+    (up-clean-search search-local rr-object-distance rr-search-ascending)
+    (set-goal gl-frontier 13)
+)
+
+(defrule
+    (goal gl-frontier 13)
+    (goal gl-infill 1)
+=>
+    (up-remove-objects search-local 71 != 3)
+    (up-remove-objects search-local 7 != 932)
+)
+
+(defrule
+    (goal gl-frontier 13)
+    (up-set-target-object search-local c: 0)
+    (up-path-distance gl-out-x 0 g:<= gl-out-range)
+    (up-can-build-line gl-no-escrow gl-out-x g: gl-out-camp)
+=>
+    (up-build-line gl-out-x gl-out-x g: gl-out-camp)
+    (enable-timer tm-camp 75)
+    (enable-timer tm-outbound 90)
+    (enable-timer tm-ground 4)
+    (set-goal gl-frontier 8)
+    (set-goal gl-infill-side 0)
+    (up-log-data 0 "RR:P%d:OUTCAMP" g: gl-seat)
+    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
+    (up-log-data 0 "RR:RESOURCE=%d" g: gl-deposit)
+    (up-log-data 0 "RR:X=%d" g: gl-out-x)
+    (up-log-data 0 "RR:Y=%d" g: gl-out-y)
+    (up-full-reset-search)
+)
+
+; Builders often start gathering on their own. Only help with idle workers.
+(defrule
+    (goal gl-frontier 11)
+    (goal gl-out-built 1)
+    (up-compare-goal gl-out-count > 0)
+    (up-compare-goal gl-remote-count > 0)
+=>
+    (up-reset-search 1 1 0 0)
+    (up-filter-distance c: -1 c: 12)
+    (up-find-local c: villager-class c: 24)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-remove-objects search-local 35 > 0)
+    (up-remove-objects search-local 5 != -1)
+    (up-remove-objects search-local 71 >= 0)
+    (up-remove-objects search-local 16 > 0)
+    (up-clean-search search-local rr-object-distance rr-search-ascending)
+    (up-remove-objects search-local rr-search-index >= 3)
+    (up-get-search-state gl-local-count)
+    (set-goal gl-frontier 14)
+)
+
+(defrule
+    (goal gl-frontier 14)
+    (up-compare-goal gl-local-count > 0)
+    (up-set-target-object search-local c: 0)
+    (up-path-distance gl-patch-x 0 <= 16)
+    (up-set-target-object search-remote c: 0)
+=>
+    (up-target-objects 1 action-default -1 -1)
+    (up-log-data 0 "RR:P%d:HARVEST" g: gl-seat)
+    (up-log-data 0 "RR:SEC=%d" g: gl-log-time)
+    (up-log-data 0 "RR:RESOURCE=%d" g: gl-deposit)
+    (up-log-data 0 "RR:GROUP=%d" g: gl-local-count)
+)
+
+; Persist only a multi-player safety scan, a scouting trip or a build order.
+(defrule
+    (up-compare-goal gl-frontier > 0)
+    (not (goal gl-frontier 5))
+    (not (goal gl-frontier 7))
+    (not (goal gl-frontier 8))
+=>
+    (up-full-reset-search)
+    (set-goal gl-frontier 0)
+)
+
+(defrule
+    (goal gl-map rr-arabia)
+    (game-time >= 210)
+    (goal gl-alert 0)
+    (goal gl-phase rr-idle)
+    (goal gl-join 0)
+    (not (goal gl-frontier 7))
+    (up-timer-status tm-scout != timer-running)
+    (up-timer-status tm-support != timer-running)
+    (building-type-count town-center > 0)
+    (soldier-count > 0)
+=>
+    (enable-timer tm-scout 55)
+    (set-goal gl-roam 1)
+)
+
+(defrule
+    (goal gl-roam 1)
+    (goal gl-sweep 0)
+    (players-building-count any-enemy > 0)
+    (strategic-number sn-target-player-number >= 1)
+    (strategic-number sn-target-player-number <= 8)
+    (player-in-game target-player)
+    (players-stance target-player enemy)
+=>
+    (up-send-scout rr-explorers rr-scout-enemy)
+    (set-goal gl-roam 2)
+)
+
+(defrule
+    (goal gl-roam 1)
+    (goal gl-sweep 0)
+=>
+    (up-send-scout rr-explorers rr-scout-opposite)
+)
+
+(defrule
+    (goal gl-roam 1)
+    (goal gl-sweep 1)
+=>
+    (up-send-scout rr-explorers rr-scout-center)
+)
+
+(defrule
+    (goal gl-roam 1)
+    (goal gl-sweep 2)
+=>
+    (up-send-scout rr-explorers rr-scout-border)
+)
+
+(defrule
+    (up-compare-goal gl-roam > 0)
+=>
+    (up-modify-goal gl-sweep c:+ 1)
+    (up-modify-goal gl-sweep c:mod 3)
+    (set-goal gl-roam 0)
+)

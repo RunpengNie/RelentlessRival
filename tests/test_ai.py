@@ -1,6 +1,7 @@
 """Run the packaged rules against supplied facts, not a simulation of AoE2."""
 
 from functools import cache
+from math import dist
 import csv
 import operator
 from pathlib import Path
@@ -9,6 +10,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from check_match import check, export_matches
+from duc import Searches, battlefield, obj
 
 
 AI = Path(__file__).resolve().parents[1] / "RelentlessRival/resources/_common/ai"
@@ -20,18 +22,24 @@ VALUES = {
 COMPARE = {"==": operator.eq, "!=": operator.ne, ">": operator.gt,
            "<": operator.lt, ">=": operator.ge, "<=": operator.le}
 MATH = {"=": lambda a, b: b, "+": operator.add, "-": operator.sub,
-        "*": operator.mul, "z/": operator.floordiv, "min": min, "max": max,
+        "*": operator.mul, "z/": operator.floordiv, "mod": operator.mod, "min": min, "max": max,
         "/": lambda a, b: (a + b // 2) // b}
 
 
 def forms(name, flags):
+    yield from parse((AI / (name + ".per")).read_text("ascii"), flags, name)
+
+
+def parse(source, flags=(), name="script"):
     """Read only the load/conditional and S-expression subset used in this AI."""
     stack = [[]]
     active = [True]
-    for line in (AI / (name + ".per")).read_text("ascii").splitlines():
+    for line in source.splitlines():
         code = line.partition(";")[0].strip()
         if code.startswith("#load-if-defined "):
             active.append(active[-1] and code.split()[1] in flags)
+        elif code.startswith("#load-if-not-defined "):
+            active.append(active[-1] and code.split()[1] not in flags)
         elif code == "#end-if":
             active.pop()
         elif code.startswith("#"):
@@ -58,9 +66,13 @@ def forms(name, flags):
 def program(role):
     flags = {"solo": (), "duo": ("UP-ALLY-IN-GAME",), "flank": ("UP-ALLY-IN-GAME",),
              "pocket": ("UP-ALLY-IN-GAME", "UP-POCKET-POSITION")}[role]
+    return compile_rules(forms("RelentlessRival", flags))
+
+
+def compile_rules(entries):
     values = VALUES.copy()
     rules = []
-    for form in forms("RelentlessRival", flags):
+    for form in entries:
         if form[0] == "defconst":
             values[form[1]] = int(form[2])
         elif form[0] == "defrule":
@@ -74,11 +86,13 @@ def program(role):
 class Snapshot:
     """Only goals, SNs and timers persist. Counts, permissions and DUC results are inputs."""
 
-    def __init__(self, role="solo"):
-        self.constants, self.rules = program(role)
-        self.state = {}
+    def __init__(self, role="solo", *, script=None):
+        self.constants, self.rules = program(role) if script is None else script
+        self.state = {"sn-focus-player-number": 0, "sn-target-player-number": 0}
+        self.goals = {v: k for k, v in self.constants.items() if k.startswith(("gl-", "bf-", "rim-"))}
         self.timers = {}
         self.disabled = set()
+        self.duc = Searches(self)
         self.facts = {"population-cap": 200, "player-number": 1, "building-type-count town-center": 1,
                       "up-players-in-game ally": {"solo": 1, "duo": 2, "flank": 3, "pocket": 3}[role]}
 
@@ -92,37 +106,107 @@ class Snapshot:
             return 0
         return 2 if self.now < self.timers[key] else 1
 
+    def training_unit(self, escrow, source, unit):
+        if self.state.get(escrow) not in (0, 1):
+            raise ValueError(f"Invalid training escrow goal: {escrow}")
+        return self.state[unit] if source == "g:" else unit
+
+    def compare(self, left, op, arg):
+        right = self.state[arg] if op.startswith(("g:", "s:")) else self.value(arg)
+        return COMPARE[op.split(":")[-1]](left, right)
+
+    def modify(self, key, kind, arg):
+        source, math = kind.split(":")
+        value = self.value(arg) if source == "c" else self.state[arg]
+        self.state[key] = MATH[math](self.state.get(key, 0), value)
+
+    def fact_key(self, tokens):
+        return " ".join(str(self.value(x)) if x.startswith(("rr-", "rim-")) else x for x in tokens)
+
+    def get_fact(self, source, parameter, destination):
+        number = self.value(source)
+        key = {0: "game-time", 1: "population-cap", 5: "food-amount", 6: "wood-amount",
+               7: "stone-amount", 8: "gold-amount", 13: "soldier-count", 16: "warboat-count",
+               19: "current-age", 21: "civilization", 22: "player-number", 25: "unit-type-count",
+               26: "unit-type-count-total", 28: "building-type-count", 29: "building-type-count-total",
+               34: "resource-amount"}[number]
+        if number in (25, 26, 28, 29, 34):
+            key = self.fact_key((key, parameter))
+        self.state[destination] = self.facts.get(key, self.facts.get(key.replace("-count-total", "-count"), 0))
+
     def matches(self, expr):
         op, *args = expr
         if op == "true":
             return True
         if op == "not":
             return not self.matches(args[0])
-        if op in ("and", "or"):
-            return (all if op == "and" else any)(self.matches(x) for x in args)
+        if op in ("and", "or", "nand", "nor"):
+            result = (all if op in ("and", "nand") else any)(self.matches(x) for x in args)
+            return not result if op in ("nand", "nor") else result
         if op == "goal":
             return self.state[args[0]] == self.value(args[1])
         if op == "timer-triggered":
             return self.timer(args[0]) == 1
+        if "enemies" in self.facts and args and args[0] == "focus-player":
+            focus = self.state["sn-focus-player-number"]
+            if op == "player-in-game":
+                return focus in self.facts["enemies"] or focus in self.facts.get("allies", ())
+            if op == "players-stance" and args[1] == "enemy":
+                return focus in self.facts["enemies"]
+            if op == "players-stance" and args[1] == "ally":
+                return focus in self.facts.get("allies", ())
+        if op == "up-set-target-object":
+            return self.duc.select(*args)
+        if op == "up-get-fact":
+            self.get_fact(*args)
+            return True
+        if op in ("up-get-object-data", "up-set-target-by-id"):
+            return self.duc.apply(op, args, self.compare)
+        if op in ("up-modify-goal", "up-modify-sn"):
+            self.modify(*args)
+            return True
+        if op == "up-point-contains":
+            return self.duc.arg(*args[1:]) in self.facts.get("tiles", {}).get(self.duc.point(args[0]), ())
+        if op == "up-can-build-line":
+            site = self.duc.point(args[1])
+            unit = self.duc.arg(*args[2:])
+            return self.state[args[0]] == 1 and (unit, site) in self.facts.get("sites", set())
+        if op == "up-can-build" and args[0] != "0":
+            unit = self.duc.arg(*args[1:])
+            return self.state[args[0]] == 1 and self.facts.get(f"can-build {unit}", False)
         if op == "up-can-train":
-            unit = self.state[args[2]] if args[1] == "g:" else args[2]
+            unit = self.training_unit(*args)
             return self.facts.get(f"can-train {unit}", False)
         if len(args) < 2 or args[-2].split(":")[-1] not in COMPARE:
-            key = " ".join(str(self.value(x)) if x.startswith("rr-") else x for x in expr)
-            return self.facts.get(key, False)
+            return self.facts.get(self.fact_key(expr), False)
         if op == "up-timer-status":
             left = self.timer(args[0])
-        elif op in ("up-compare-goal", "strategic-number"):
+        elif op == "up-point-explored":
+            left = self.facts.get("explored", {}).get(self.duc.point(args[0]), 0)
+        elif op == "up-point-distance":
+            left = round(dist(self.duc.point(args[0]), self.duc.point(args[1])))
+        elif op == "up-path-distance":
+            pt = self.duc.point(args[0])
+            left = self.facts.get("paths", {}).get(pt, 65535)
+        elif op == "up-object-data":
+            left = self.duc.field(self.duc.target, self.value(args[0]))
+        elif op == "up-pending-objects":
+            left = self.facts.get(f"up-pending-objects c: {self.duc.arg(*args[:2])}", 0)
+        elif op == "up-object-type-count-total":
+            unit = self.duc.arg(*args[:2])
+            left = self.facts.get(f"building-type-count-total {unit}", self.facts.get(f"building-type-count {unit}", 0))
+        elif op in ("up-compare-goal", "up-compare-sn", "strategic-number"):
             left = self.state.get(args[0], 0)
         else:
-            key = " ".join(expr[:-2])
+            key = self.fact_key(expr[:-2])
             left = self.facts.get(key, self.facts.get(key.replace("-count-total", "-count"), 0))
-        right = self.state[args[-1]] if args[-2].startswith("g:") else self.value(args[-1])
-        return COMPARE[args[-2].split(":")[-1]](left, right)
+        return self.compare(left, *args[-2:])
 
     def step(self, now=0):
         self.now = now
         self.facts["game-time"] = now
+        self.duc.orders.clear()
+        self.duc.sites.clear()
         events = []
         for i, (facts, actions) in enumerate(self.rules):
             if i in self.disabled or not all(self.matches(f) for f in facts):
@@ -137,37 +221,52 @@ class Snapshot:
                 elif op in ("set-goal", "set-strategic-number"):
                     self.state[args[0]] = self.value(args[1])
                 elif op in ("up-modify-goal", "up-modify-sn"):
-                    key, kind, arg = args
-                    source, math = kind.split(":")
-                    value = self.value(arg) if source == "c" else self.state[arg]
-                    self.state[key] = MATH[math](self.state.get(key, 0), value)
+                    self.modify(*args)
                 elif op == "up-get-fact":
-                    key = {0: "game-time", 1: "population-cap", 5: "food-amount", 6: "wood-amount",
-                           7: "stone-amount", 8: "gold-amount", 13: "soldier-count", 16: "warboat-count",
-                           19: "current-age", 21: "civilization", 22: "player-number",
-                           25: "unit-type-count " + args[1], 28: "building-type-count " + args[1]}[self.value(args[0])]
-                    self.state[args[2]] = self.facts.get(key, 0)
+                    self.get_fact(*args)
                 elif op == "up-log-data":
-                    events.append(args[1].strip('"').replace("%d", str(self.state[args[3]])))
+                    value = self.state[args[3]]
+                    value = {"castle": 82, "watch-tower": 79, "palisade-wall": 72, "stone-wall": 117}.get(value, value)
+                    if not isinstance(value, int):
+                        raise ValueError(f"Unresolved log value: {value}")
+                    events.append(args[1].strip('"').replace("%d", str(value)))
                 elif op == "up-get-player-fact":
                     self.state[args[-1]] = self.facts[args[1]]
+                elif op in ("up-find-player", "up-find-next-player") and self.value(args[1]) == 3:
+                    players = sorted({self.facts["player-number"], *self.facts.get("allies", ())}
+                                     if args[0] == "ally" else self.facts.get("enemies", ()))
+                    current = self.state.get(args[-1], -1)
+                    self.state[args[-1]] = (-1 if not players else players[-1] if op == "up-find-player" else
+                                            next((p for p in players if p > current), players[0]))
                 elif op == "up-find-player":
-                    self.state[args[-1]] = self.facts.get("closest-enemy", -1)
-                elif op == "up-get-search-state":
-                    self.state["gl-local-count"], self.state["gl-remote-count"] = self.facts["search"]
-                elif op == "up-get-point":
-                    self.state[args[1]], self.state[args[1][:-1] + "y"] = self.facts["point"]
+                    source = "attacker" if args[1] == "rr-attacker" else "closest-enemy"
+                    self.state[args[-1]] = self.facts.get(source, -1)
                 elif op == "up-train":
-                    unit = self.state[args[2]] if args[1] == "g:" else args[2]
-                    events.append("train " + unit)
-                else:
+                    events.append("train " + str(self.training_unit(*args)))
+                elif not self.duc.apply(op, args, self.compare):
                     if op == "acknowledge-taunt":
-                        del self.facts["taunt-detected any-ally " + args[1]]
+                        sender = args[0].removeprefix("this-")
+                        del self.facts[f"taunt-detected {sender} {args[1]}"]
                     events.append(" ".join([op] + args))
         return events
 
 
 class Decisions(unittest.TestCase):
+    def test_search_operands_resolve_when_the_script_loads(self):
+        # DE resolves these operands even if the scenario never triggers the rule.
+        native_fields = {"object-data-garrisoned", "object-data-hitpoints"}
+        for role in ("solo", "pocket"):
+            ai = Snapshot(role)
+            for _, actions in ai.rules:
+                for action in actions:
+                    if action[0] not in ("up-remove-objects", "up-clean-search"):
+                        continue
+                    with self.subTest(role=role, action=action):
+                        if action[2] not in native_fields:
+                            self.assertIsInstance(ai.value(action[2]), int)
+                        if action[0] == "up-clean-search":
+                            self.assertIn(ai.value(action[3]), range(3))
+
     def test_review_preserves_team_and_short_games_without_overwriting(self):
         flank, pocket = Snapshot("flank"), Snapshot("pocket")
         pocket.facts.update({"player-number": 3, "civilization": 2, "unit-type-count villager": 7,
@@ -206,8 +305,13 @@ class Decisions(unittest.TestCase):
         ai.facts.update({"unit-type-count villager": 18, "can-research feudal-age": True})
         events = ai.step(480)
         self.assertNotIn("RR:P1:FEUDAL", events)
-        ai.facts.update({"current-age": 1, "soldier-count": 7, "players-building-count any-enemy": 1})
+        troops = battlefield(ai, 7)
+        ai.facts["current-age"] = 1
         events += ai.step(720)
+        events += ai.step(732)
+        for unit in troops:
+            unit["point"] = (64, 50)
+        events += ai.step(735)
         with self.assertRaisesRegex(ValueError, "CASTLE"):
             check(events)
         ai.facts["current-age"] = 2
@@ -232,8 +336,245 @@ class Decisions(unittest.TestCase):
         ai.facts.update({"current-age": 2, "can-train archer-line": True,
                          "can-train spearman-line": True, "up-research-status c: ri-crossbow": 1})
         self.assertIn("train archer-line", ai.step(900))
-        ai.facts["players-unit-type-count any-enemy cavalry-class"] = 5
+        ai.facts["players-unit-type-count any-enemy knight-line"] = 5
         self.assertIn("train spearman-line", ai.step(907))
+
+    def test_bohemian_response_to_scouted_skirmishers_and_knights(self):
+        for role in ("solo", "pocket"):
+            with self.subTest(role=role):
+                ai = Snapshot(role)
+                ai.facts.update({"current-age": 2, "civ-selected bohemians": True,
+                                 "unit-available knight-line": True, "can-train knight-line": True,
+                                 "can-build stable": True, "up-research-status c: ri-crossbow": 1,
+                                 "can-train archer-line": True, "can-train spearman-line": True,
+                                 "can-train monk": True, "can-build siege-workshop": True,
+                                 "can-build university": True, "unit-available archer-line": True,
+                                 "players-unit-type-count any-enemy skirmisher-line": 6})
+                opening = ai.step(1400)
+                self.assertIn("build siege-workshop", opening)
+                self.assertIn("build university", opening)
+                self.assertIn("train spearman-line", opening)
+                self.assertNotIn("train archer-line", opening)
+                self.assertNotIn("build stable", opening)
+                self.assertNotIn("train monk", opening)
+                ai.facts.update({"players-unit-type-count any-enemy knight-line": 3,
+                                 "can-research ri-chemistry": True, "can-train mangonel-line": True})
+                orders = ai.step(1407)
+                self.assertIn("research ri-chemistry", orders)
+                self.assertNotIn("train hand-cannoneer", orders)
+                ai.facts.update({"unit-available hand-cannoneer": True, "can-train hand-cannoneer": True})
+                orders = ai.step(1510)
+                self.assertNotIn("train knight-line", orders)
+                self.assertNotIn("train archer-line", orders)
+                for unit in ("hand-cannoneer", "spearman-line", "monk", "mangonel-line"):
+                    self.assertIn("train " + unit, orders)
+                ai.facts.update({"current-age": 3, "can-train -235": True,
+                                 "unit-type-count -235": 1, "can-research 787": True})
+                late = ai.step(2000)
+                self.assertIn("train rr-bombard-line", late)
+                self.assertIn("research rr-houfnice-tech", late)
+
+    def test_bohemian_archers_are_a_response_not_a_default(self):
+        ai = Snapshot()
+        ai.facts.update({"current-age": 1, "civ-selected bohemians": True,
+                         "can-train spearman-line": True, "unit-available archer-line": True,
+                         "can-train archer-line": True, "can-train skirmisher-line": True})
+        self.assertNotIn("train archer-line", ai.step(700))
+        ai.facts["players-unit-type-count any-enemy militiaman-line"] = 5
+        self.assertIn("train archer-line", ai.step(710))
+        ai.facts.update({"players-unit-type-count any-enemy archer-line": 7,
+                         "players-unit-type-count any-enemy skirmisher-line": 6})
+        orders = ai.step(720)
+        self.assertIn("train skirmisher-line", orders)
+        self.assertNotIn("train archer-line", orders)
+
+    def test_arabia_bohemians_make_a_mobile_pair_before_castle_without_skipping_home_spears(self):
+        ai = Snapshot()
+        ai.facts.update({"current-age": 1, "map-type 9": True, "civ-selected bohemians": True,
+                         "unit-type-count villager": 22, "unit-type-count scout-cavalry-line": 1,
+                         "soldier-count": 2, "wood-amount": 140, "food-amount": 212, "gold-amount": 344,
+                         "can-build blacksmith": True, "building-available stable": True,
+                         "can-train spearman-line": True, "can-build farm": True})
+        orders = ai.step(738)
+        self.assertNotIn("build blacksmith", orders)
+        self.assertNotIn("build farm", orders)
+        self.assertGreater(ai.state["sn-wood-gatherer-percentage"], ai.state["sn-gold-gatherer-percentage"])
+        ai.facts.update({"wood-amount": 180, "can-build stable": True})
+        self.assertIn("build stable", ai.step(747))
+        ai.facts.update({"building-type-count stable": 1, "can-train scout-cavalry-line": True})
+        orders = ai.step(780)
+        self.assertIn("train scout-cavalry-line", orders)
+        self.assertIn("train spearman-line", orders)
+        self.assertIn("build blacksmith", orders)
+        ai.facts.update({"players-unit-type-count any-enemy spearman-line": 2})
+        self.assertNotIn("train scout-cavalry-line", ai.step(788))
+
+    def test_mass_archers_add_light_cavalry_and_rams_without_replacing_pikes_and_guns(self):
+        ai = Snapshot()
+        ai.facts.update({"current-age": 2, "civ-selected bohemians": True, "soldier-count": 8,
+                         "building-type-count town-center": 2, "food-amount": 410, "wood-amount": 420,
+                         "building-available stable": True, "can-build stable": True,
+                         "can-build siege-workshop": True, "unit-available hand-cannoneer": True,
+                         "can-train hand-cannoneer": True, "can-train spearman-line": True,
+                         "players-unit-type-count any-enemy archer-line": 8})
+        start = ai.step(1440)
+        self.assertIn("build stable", start)
+        self.assertIn("build siege-workshop", start)
+        ai.facts.update({"building-type-count stable": 1, "unit-type-count scout-cavalry-line": 3,
+                         "can-train scout-cavalry-line": True, "can-train battering-ram-line": True,
+                         "can-research ri-light-cavalry": True, "can-research ri-chain-barding": True})
+        orders = ai.step(1490)
+        for unit in ("spearman-line", "hand-cannoneer", "scout-cavalry-line", "battering-ram-line"):
+            self.assertIn("train " + unit, orders)
+        self.assertIn("research ri-light-cavalry", orders)
+        self.assertIn("research ri-chain-barding", orders)
+        self.assertEqual(ai.state["gl-main"], "hand-cannoneer")
+        ai.facts["players-unit-type-count any-enemy spearman-line"] = 6
+        self.assertNotIn("train scout-cavalry-line", ai.step(1497))
+        ai.facts.update({"players-unit-type-count any-enemy spearman-line": 0,
+                         "players-unit-type-count any-enemy archer-line": 0})
+        self.assertNotIn("train scout-cavalry-line", ai.step(1560))
+
+    def test_early_arabia_stone_reserve_and_last_lot_for_a_castle(self):
+        ai = Snapshot()
+        ai.facts.update({"current-age": 1, "map-type 9": True, "unit-type-count villager": 23,
+                         "stone-amount": 75, "gold-amount": 540, "wood-amount": 240, "food-amount": 300})
+        ai.step(850)
+        self.assertGreater(ai.state["sn-stone-gatherer-percentage"], 0)
+        ai.facts.update({"current-age": 2, "building-type-count town-center": 2,
+                         "unit-type-count villager": 40, "stone-amount": 510, "can-buy-commodity stone": True})
+        self.assertNotIn("buy-commodity stone", ai.step(1580))
+        self.assertGreater(ai.state["sn-stone-gatherer-percentage"], 7)
+        self.assertLessEqual(ai.state["sn-camp-max-distance"], 25)
+        ai.facts["stone-amount"] = 550
+        self.assertIn("buy-commodity stone", ai.step(1590))
+        ai.facts["stone-amount"] = 650
+        self.assertNotIn("buy-commodity stone", ai.step(1603))
+        self.assertEqual(sum(ai.state[f"sn-{r}-gatherer-percentage"] for r in ("food", "wood", "gold", "stone")), 100)
+
+    def test_expansion_uses_surplus_gold_and_releases_wood_if_blocked(self):
+        ai = Snapshot()
+        ai.facts.update({"current-age": 2, "unit-type-count villager": 44,
+                         "gold-amount": 900, "stone-amount": 75, "wood-amount": 250,
+                         "can-buy-commodity stone": True, "building-type-count archery-range": 1,
+                         "can-build archery-range": True, "can-train archer-line": True})
+        orders = ai.step(1400)
+        self.assertIn("buy-commodity stone", orders)
+        self.assertNotIn("build archery-range", orders)
+        self.assertIn("train archer-line", orders)
+        self.assertIn("build archery-range", ai.step(1456))
+        ai.facts.update({"wood-amount": 310, "stone-amount": 175, "can-build town-center": True})
+        self.assertIn("build town-center", ai.step(1492))
+        ai.facts.update({"up-enemy-units-in-town": 4, "unit-type-count villager": 85,
+                         "point": (45, 51), "soldier-count": 7})
+        defense = ai.step(1500)
+        self.assertNotIn("build town-center", defense)
+        self.assertIn("train archer-line", defense)
+
+    def test_feudal_market_breaks_the_gold_glut_seen_in_replays(self):
+        ai = Snapshot()
+        ai.facts.update({"current-age": 1, "unit-type-count villager": 37,
+                         "food-amount": 569, "gold-amount": 1498, "wood-amount": 152,
+                         "can-buy-commodity food": True})
+        self.assertIn("buy-commodity food", ai.step(1208))
+        self.assertNotIn("buy-commodity food", ai.step(1209))
+        self.assertLess(ai.state["sn-gold-gatherer-percentage"], 10)
+
+    def test_feudal_crisis_releases_mining_labor_once_and_buys_both_shortages(self):
+        ai = Snapshot()
+        ai.facts.update({"map-type 9": True, "current-age": 1, "unit-type-count villager": 38,
+                         "food-amount": 21, "wood-amount": 35, "gold-amount": 1265, "stone-amount": 800,
+                         "up-enemy-units-in-town": 3, "building-type-count market": 1,
+                         "can-buy-commodity wood": True, "can-buy-commodity food": True})
+        orders = ai.step(1902)
+        self.assertIn("up-retask-gatherers gold c: 4", orders)
+        self.assertIn("up-retask-gatherers stone c: 3", orders)
+        self.assertIn("buy-commodity food", orders)
+        self.assertNotIn("buy-commodity wood", orders)
+        self.assertEqual(sum(ai.state[f"sn-{k}-gatherer-percentage"] for k in ("food", "wood")), 100)
+        self.assertEqual(ai.state["sn-number-civilian-militia"], 0)
+        for t in range(1903, 1910):
+            self.assertFalse(any("retask" in x or "commodity" in x for x in ai.step(t)))
+        self.assertIn("buy-commodity wood", ai.step(1910))
+        ai.facts.update({"gold-amount": 530, "stone-amount": 210, "up-enemy-units-in-town": 0})
+        for t in (1918, 1930):
+            self.assertFalse(any("retask" in x for x in ai.step(t)))
+            self.assertEqual(ai.state["sn-maximum-gold-drop-distance"], -2)
+            self.assertEqual(ai.state["sn-maximum-stone-drop-distance"], -2)
+        ai.facts["gold-amount"] = 385
+        ai.step(1940)
+        self.assertGreater(ai.state["sn-maximum-gold-drop-distance"], 0)
+        self.assertEqual(ai.state["sn-maximum-stone-drop-distance"], -2)
+        ai.facts["current-age"] = 2
+        ai.step(1942)
+        self.assertGreater(ai.state["sn-maximum-stone-drop-distance"], 0)
+        self.assertGreater(ai.state["sn-number-civilian-militia"], 0)
+        self.assertGreater(ai.state["sn-gold-gatherer-percentage"], 0)
+
+    def test_feudal_market_wood_is_not_spent_on_optional_farms_while_under_pressure(self):
+        ai = Snapshot()
+        ai.facts.update({"map-type 9": True, "current-age": 1, "unit-type-count villager": 29,
+                         "food-amount": 210, "wood-amount": 165, "gold-amount": 530, "stone-amount": 200,
+                         "up-enemy-units-in-town": 3, "building-available market": True,
+                         "building-type-count stable": 1, "can-build farm": True, "can-build blacksmith": True})
+        start = ai.step(1000)
+        self.assertNotIn("build farm", start)
+        self.assertNotIn("build blacksmith", start)
+        ai.facts.update({"wood-amount": 175, "can-build market": True})
+        self.assertIn("build market", ai.step(1002))
+        ai.facts.update({"building-type-count-total market": 1, "wood-amount": 135})
+        orders = ai.step(1003)
+        self.assertNotIn("build market", orders)
+        self.assertIn("build farm", orders)
+
+    def test_late_stone_surplus_rebalances_labor_and_funds_shortages_in_steps(self):
+        ai = Snapshot()
+        ai.facts.update({"current-age": 3, "civ-selected bohemians": True,
+                         "building-type-count town-center": 2, "unit-type-count villager": 66,
+                         "food-amount": 1504, "wood-amount": 129, "gold-amount": 21, "stone-amount": 1827,
+                         "can-sell-commodity stone": True, "can-buy-commodity wood": True,
+                         "can-sell-commodity food": True})
+        self.assertIn("sell-commodity stone", ai.step(2517))
+        shares = [f"sn-{res}-gatherer-percentage" for res in ("food", "wood", "gold", "stone")]
+        self.assertEqual(sum(ai.state[key] for key in shares), 100)
+        self.assertEqual(ai.state[shares[3]], 0)
+        self.assertGreater(ai.state[shares[1]], ai.state[shares[0]])
+        self.assertGreaterEqual(ai.state[shares[2]], 30)
+        ai.facts.update({"gold-amount": 450, "stone-amount": 1727})
+        self.assertFalse(any("-commodity " in e for e in ai.step(2520)))
+        self.assertIn("buy-commodity wood", ai.step(2525))
+        ai.facts.update({"gold-amount": 40, "stone-amount": 849})
+        self.assertNotIn("sell-commodity stone", ai.step(2537))
+        ai.facts.update({"stone-amount": 600, "food-amount": 100, "wood-amount": 700})
+        ai.step(2546)
+        self.assertGreater(ai.state[shares[3]], 0)
+        self.assertGreater(ai.state[shares[0]], ai.state[shares[1]])
+        self.assertEqual(sum(ai.state[key] for key in shares), 100)
+
+    def test_tc_recovery_spends_available_gold_on_wood_not_more_stone(self):
+        ai = Snapshot()
+        ai.facts.update({"current-age": 3, "building-type-count town-center": 0,
+                         "unit-type-count villager": 2, "stone-amount": 1827, "gold-amount": 223,
+                         "wood-amount": 85, "can-buy-commodity wood": True, "can-sell-commodity stone": True})
+        orders = ai.step(2762)
+        self.assertIn("buy-commodity wood", orders)
+        self.assertNotIn("sell-commodity stone", orders)
+        self.assertEqual(ai.state["sn-stone-gatherer-percentage"], 0)
+        self.assertEqual(ai.state["sn-wood-gatherer-percentage"], 90)
+
+    def test_tc_wood_window_stops_optional_camps_but_not_emergency_food(self):
+        ai = Snapshot()
+        ai.facts.update({"current-age": 2, "unit-type-count villager": 44, "can-build farm": True,
+                         "food-amount": 550, "wood-amount": 250, "stone-amount": 180,
+                         "building-type-count lumber-camp": 1, "can-build lumber-camp": True,
+                         "dropsite-min-distance wood": 8})
+        orders = ai.step(1500)
+        self.assertNotIn("build farm", orders)
+        self.assertNotIn("build lumber-camp", orders)
+        self.assertEqual(ai.state["sn-stone-gatherer-percentage"], 0)
+        ai.facts["food-amount"] = 45
+        self.assertIn("build farm", ai.step(1501))
+        self.assertIn("build lumber-camp", ai.step(1556))
 
     def test_closed_opening_does_not_freeze_on_missing_gold(self):
         ai = Snapshot()
@@ -259,18 +600,14 @@ class Decisions(unittest.TestCase):
                 self.assertIn("train " + response, ai.step(1215))
                 self.assertIn("train knight-line", ai.step(1253))
 
-    def test_walls_delay_but_never_permanently_stop_an_attack(self):
-        for siege, wait in ((0, 81), (1, 5)):
-            with self.subTest(siege=siege):
-                ai = Snapshot()
-                ai.facts.update({"current-age": 2, "soldier-count": 16,
-                                 "players-building-type-count any-enemy wall-class": 10})
-                self.assertNotIn("attack-now", ai.step(1200))
-                ai.facts["unit-type-count battering-ram-line"] = siege
-                self.assertIn("attack-now", ai.step(1200 + wait))
-                self.assertNotIn("attack-now", ai.step(1201 + wait))
-                ai.facts["soldier-count"] = 6
-                self.assertIn("up-retreat-now", ai.step(1202 + wait))
+    def test_unknown_civ_uses_available_line_without_a_profile(self):
+        ai = Snapshot("pocket")
+        ai.facts.update({"current-age": 2, "unit-available knight-line": False,
+                         "up-research-status c: ri-crossbow": 1, "can-train archer-line": True})
+        self.assertIn("train archer-line", ai.step(1300))
+        ai.facts.update({"unit-available camel-line": True, "can-train camel-line": True,
+                         "players-unit-type-count any-enemy knight-line": 4})
+        self.assertIn("train camel-line", ai.step(1307))
 
     def test_defend_before_answering_help_and_do_not_override_escort(self):
         ai = Snapshot("flank")
@@ -285,8 +622,11 @@ class Decisions(unittest.TestCase):
         ai.facts["up-enemy-units-in-town"] = 0
         events = ai.step(1119)
         self.assertTrue(any(e.startswith("up-target-point") for e in events))
-        self.assertNotIn("attack-now", events)
-        self.assertIn("attack-now", ai.step(1165))
+        self.assertNotIn("RR:P1:PROBE", events)
+        del ai.facts["search"]
+        battlefield(ai)
+        self.assertNotIn("RR:P1:PROBE", ai.step(1155))
+        self.assertIn("RR:P1:PROBE", ai.step(1165))
 
     def test_trade_requires_live_ally_and_market(self):
         ai = Snapshot("pocket")
@@ -302,11 +642,13 @@ class Decisions(unittest.TestCase):
         for live, target in ((False, 2), (True, 4)):
             with self.subTest(live=live):
                 ai = Snapshot("pocket")
-                ai.facts.update({"current-age": 2, "soldier-count": 7, "closest-enemy": 2,
-                                 "up-allied-goal any-ally gl-message": ai.value("rr-push"),
-                                 "rr-fact-ally-sn": 4, "player-in-game focus-player": live,
-                                 "players-stance focus-player enemy": True})
-                self.assertIn("attack-now", ai.step(1200))
+                battlefield(ai, 7)
+                ai.facts.update({"up-allied-goal any-ally gl-message": ai.value("rr-push"),
+                                 "rr-fact-ally-sn": 4})
+                if live:
+                    ai.facts["enemies"].add(4)
+                    ai.facts["objects"].append(obj((85, 50), "mill", 903, player=4, cmd=10))
+                self.assertIn("RR:P1:PROBE", ai.step(1200))
                 self.assertEqual(ai.state["sn-target-player-number"], target)
 
 

@@ -48,9 +48,9 @@
     (building-type-count town-center > 0)
     (unit-type-count-total fishing-ship g:< gl-fish-limit)
     (or (unit-type-count fishing-ship < 3) (wood-amount >= 165))
-    (up-can-train 0 c: fishing-ship)
+    (up-can-train gl-no-escrow c: fishing-ship)
 =>
-    (up-train 0 c: fishing-ship)
+    (up-train gl-no-escrow c: fishing-ship)
 )
 
 (defrule
@@ -89,21 +89,24 @@
 (defrule
     (goal gl-army-budget 1)
     (building-type-count dock > 0)
-    (or (goal gl-water rr-sea) (players-unit-type-count any-enemy warship-class > 0))
+    (or (goal gl-water rr-sea)
+        (or (players-unit-type-count any-enemy galley-line > 0)
+        (or (players-unit-type-count any-enemy fire-ship-line > 0)
+            (players-unit-type-count any-enemy demolition-ship-line > 0))))
     (unit-type-count-total fire-ship-line < 5)
     (warboat-count g:< gl-fleet-limit)
-    (up-can-train 0 c: fire-ship-line)
+    (up-can-train gl-no-escrow c: fire-ship-line)
 =>
-    (up-train 0 c: fire-ship-line)
+    (up-train gl-no-escrow c: fire-ship-line)
 )
 
 (defrule
     (goal gl-army-budget 1)
     (building-type-count dock > 0)
     (warboat-count g:< gl-fleet-limit)
-    (up-can-train 0 c: galley-line)
+    (up-can-train gl-no-escrow c: galley-line)
 =>
-    (up-train 0 c: galley-line)
+    (up-train gl-no-escrow c: galley-line)
 )
 
 (defrule

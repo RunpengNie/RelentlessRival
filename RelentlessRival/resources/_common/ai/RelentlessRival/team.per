@@ -97,9 +97,11 @@
     (up-find-local c: cavalry-class c: 4)
     (up-find-local c: scout-cavalry-line c: 3)
     (up-find-local c: archery-class c: 4)
+    (up-find-local c: rr-gunners c: 4)
     (up-find-local c: infantry-class c: 3)
+    (up-clean-search search-local rr-search-index 0)
     (up-remove-objects search-local object-data-garrisoned > 0)
-    (up-remove-objects search-local object-data-index >= 12)
+    (up-remove-objects search-local rr-search-index >= 12)
     (up-get-search-state gl-local-count)
     (set-goal gl-escort 3)
 )
@@ -128,6 +130,7 @@
 
 (defrule
     (goal gl-join 0)
+    (goal gl-phase rr-idle)
     (up-timer-status tm-attack != timer-running)
     (up-allied-goal any-ally gl-message == rr-push)
 =>
@@ -175,7 +178,7 @@
     (players-building-type-count any-ally dock > 0)
     (unit-type-count villager >= 55)
     (unit-type-count-total trade-cog < 10)
-    (up-can-train 0 c: trade-cog)
+    (up-can-train gl-no-escrow c: trade-cog)
 =>
-    (up-train 0 c: trade-cog)
+    (up-train gl-no-escrow c: trade-cog)
 )

@@ -15,6 +15,7 @@
     (up-get-fact rr-fact-cap 0 gl-log-value)
     (up-log-data 0 "RR:CAP=%d" g: gl-log-value)
     (up-log-data 0 "RR:ROLE=%d" g: gl-role)
+    (up-log-data 0 "RR:PLAN=%d" g: gl-plan)
     (up-log-data 0 "RR:CLOSED=%d" g: gl-closed)
     (up-log-data 0 "RR:WATER=%d" g: gl-water)
     (enable-timer tm-review 2)
@@ -53,6 +54,20 @@
     (up-log-data 0 "RR:ALERT=%d" g: gl-alert)
     (up-log-data 0 "RR:SAVING=%d" g: gl-saving)
     (up-log-data 0 "RR:SIEGE=%d" g: gl-siege-ready)
+    (up-log-data 0 "RR:PHASE=%d" g: gl-phase)
+    (up-log-data 0 "RR:GUARDED=%d" g: gl-guarded)
+)
+
+; Continue the same record in the next rule to stay within the engine limit.
+(defrule
+    (timer-triggered tm-review)
+=>
+    (up-get-fact rr-fact-buildings castle gl-log-value)
+    (up-log-data 0 "RR:CASTLES=%d" g: gl-log-value)
+    (up-get-fact rr-fact-buildings watch-tower gl-log-value)
+    (up-log-data 0 "RR:TOWERS=%d" g: gl-log-value)
+    (up-get-fact rr-fact-buildings wall-class gl-log-value)
+    (up-log-data 0 "RR:WALLS=%d" g: gl-log-value)
     (enable-timer tm-review 60)
 )
 

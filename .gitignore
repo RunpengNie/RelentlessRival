@@ -1,7 +1,27 @@
+# Local references, decoded replays and generated AI packages.
+# Keep RelentlessRival/resources/ and the RelentlessImmortal patch sources.
 /references/
-/RelentlessRival.zip
+/resources/
+/RRLocal/
+/*.zip
+
+# Local match exports and game files.
 /reviews/
+/replays/
+/logs/
+/MainLog.txt
+/Main.txt
 /rr-*.txt
+/ri-*.txt
+/RR-*.csv
+/RI-*.csv
+/match-*.csv
 *.aoe2record
+*.aoe2spgame
+*.aoe2mpgame
 *.log
+
+# Python tools and caches.
+/.venv/
 __pycache__/
+*.py[co]

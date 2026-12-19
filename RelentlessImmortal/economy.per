@@ -1,0 +1,769 @@
+; Runs after Immortal's own build order. The original uses goals 1..511 and
+; timers through 47. No search groups, unit tags or jump addresses are borrowed.
+(defconst rim-seat 701)
+(defconst rim-time 702)
+(defconst rim-placement 703)
+(defconst rim-chicken 705)
+(defconst rim-home-x 706)
+(defconst rim-home-y 707)
+(defconst rim-food-x 708)
+(defconst rim-food-y 709)
+(defconst rim-drop-x 710)
+(defconst rim-drop-y 711)
+(defconst rim-local 712)
+(defconst rim-remote 714)
+(defconst rim-touch 716)
+(defconst rim-no-escrow 717)
+(defconst rim-civ 726)
+(defconst rim-hub 770)
+(defconst rim-kind 771)
+(defconst rim-kind-class 772)
+(defconst rim-source-x 773)
+(defconst rim-source-y 774)
+(defconst rim-partner-x 775)
+(defconst rim-partner-y 776)
+(defconst rim-site-x 777)
+(defconst rim-site-y 778)
+(defconst rim-meat 779)
+(defconst rim-meat-x 780)
+(defconst rim-meat-y 781)
+(defconst rim-eligible 782)
+(defconst rim-shared 783)
+(defconst rim-node 784)
+(defconst rim-blueprint 788)
+(defconst rim-yard-cell 789)
+(defconst rim-offset 790)
+(defconst rim-bird-id 810)
+(defconst rim-bird-slot 811)
+(defconst rim-bird-needed 812)
+(defconst rim-bird-tasks 813)
+(defconst rim-bird-first 814)
+(defconst rim-bird-second 815)
+(defconst rim-bird-state 816)
+(defconst rim-flock-head 817)
+(defconst rim-pair-timer 96)
+(defconst rim-survey-timer 93)
+(defconst rim-yard-timer 95)
+(defconst rim-meat-timer 92)
+(defconst rim-champi -301)
+(defconst rim-runner 1402)
+(defconst rim-warrior 1351)
+(defconst rim-elite 1352)
+(defconst rim-settlement 2556)
+(defconst rim-wild-brown 2084)
+(defconst rim-wild-white 2086)
+(defconst rim-wild-black 2088)
+(defconst rim-hunt-timer 85)
+(defconst rim-infantry-timer 86)
+
+(defrule
+    (true)
+=>
+    (up-get-fact 22 0 rim-seat)
+    (up-get-fact 0 0 rim-time)
+    (up-get-fact 21 0 rim-civ)
+    (up-log-data 0 "RI:P%d:START" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:CIV=%d" g: rim-civ)
+    (set-goal rim-chicken 0)
+    (set-goal rim-bird-a -1)
+    (set-goal rim-bird-b -1)
+    (set-goal rim-bird-slot 0)
+    (set-goal rim-flock-head -1)
+    (set-goal rim-placement 0)
+    (set-goal rim-hub 0)
+    (set-goal rim-node 0)
+    (set-goal rim-yard-cell 0)
+    (set-goal rim-meat 0)
+    (set-goal rim-touch 0)
+    (set-goal rim-no-escrow 1)
+    (disable-self)
+)
+
+; A host order and a supplementary order must never spend the same wood.
+(defrule
+    (up-compare-goal rim-issued == 1)
+=>
+    (set-goal rim-issued 0)
+    (enable-timer rim-site-timer 45)
+)
+
+(defrule
+    (true)
+=>
+    (set-goal rim-eligible 0)
+    (set-goal rim-shared 0)
+    (set-goal rim-blueprint rim-mill)
+)
+
+(defrule
+    (civ-selected incan)
+    (building-type-count town-center > 0)
+    (unit-type-count villager >= 6)
+    (not (town-under-attack))
+    (wood-amount >= rim-drop-price)
+    (up-timer-status rim-site-timer != timer-running)
+    (up-pending-objects c: rim-settlement == 0)
+    (building-type-count-total rim-settlement < 8)
+    (up-get-fact 28 rim-settlement rim-done)
+    (building-type-count-total rim-settlement g:== rim-done)
+    (or (goal rim-done 0) (wood-amount >= 185))
+    (or (current-age >= feudal-age) (or (up-compare-goal rim-done < 2)
+        (or (wood-amount >= 300) (or (building-type-count-total barracks > 0)
+            (building-type-count-total dock > 0)))))
+    (can-build rim-settlement)
+=>
+    (set-goal rim-eligible 1)
+)
+
+(defrule
+    (goal rim-eligible 1)
+    (up-timer-status rim-survey-timer != timer-running)
+=>
+    (set-goal rim-placement -1)
+)
+
+(defrule
+    (goal rim-placement -1)
+    (building-type-count-total rim-settlement == 0)
+=>
+    (set-goal rim-placement 3)
+)
+
+(defrule
+    (goal rim-placement -1)
+    (unit-type-count villager >= 11)
+    (dropsite-min-distance food >= 6)
+    (dropsite-min-distance food < 30)
+=>
+    (set-goal rim-placement 6)
+)
+
+(defrule
+    (goal rim-placement -1)
+    (unit-type-count villager >= 15)
+    (or (goal rim-done 1)
+        (and (dropsite-min-distance gold >= 5) (dropsite-min-distance gold < 35)))
+=>
+    (set-goal rim-placement 4)
+)
+
+(defrule
+    (goal rim-placement -1)
+    (current-age >= feudal-age)
+    (stone-amount < 650)
+    (dropsite-min-distance stone >= 5)
+    (dropsite-min-distance stone < 35)
+=>
+    (set-goal rim-placement 5)
+)
+
+(defrule
+    (goal rim-placement -1)
+    (unit-type-count villager >= 15)
+    (dropsite-min-distance wood >= 6)
+    (dropsite-min-distance wood < 35)
+=>
+    (set-goal rim-placement 3)
+)
+
+(defrule
+    (up-compare-goal rim-placement > 0)
+=>
+    (up-get-point position-self rim-home-x)
+    (up-full-reset-search)
+    (up-set-target-point rim-home-x)
+    (up-filter-distance c: 6 c: 26)
+    (up-filter-status c: 3 c: 0)
+    (set-goal rim-kind 907)
+    (set-goal rim-kind-class 907)
+    (set-goal rim-hub 1)
+    (set-goal rim-touch 1)
+    (enable-timer rim-survey-timer 12)
+)
+
+(defrule
+    (goal rim-hub 1)
+    (goal rim-placement 3)
+=>
+    (set-goal rim-kind 1)
+    (set-goal rim-kind-class 915)
+    (up-filter-status c: 2 c: 0)
+)
+
+(defrule
+    (goal rim-hub 1)
+    (goal rim-placement 4)
+=>
+    (set-goal rim-kind 3)
+    (set-goal rim-kind-class 932)
+)
+
+(defrule
+    (goal rim-hub 1)
+    (goal rim-placement 5)
+=>
+    (set-goal rim-kind 2)
+    (set-goal rim-kind-class 908)
+)
+
+(defrule
+    (goal rim-hub 1)
+=>
+    (up-find-resource g: rim-kind c: 24)
+    (up-clean-search search-remote 44 1)
+    (up-get-search-state rim-local)
+)
+
+(defrule
+    (goal rim-hub 1)
+    (up-compare-goal rim-remote > 0)
+    (up-modify-goal rim-node g:mod rim-remote)
+    (up-set-target-object search-remote g: rim-node)
+=>
+    (up-get-point position-object rim-source-x)
+    (up-modify-goal rim-node c:+ 1)
+    (set-goal rim-hub 2)
+)
+
+; Prefer a shared dropsite to another building on the same resource patch.
+(defrule
+    (goal rim-hub 2)
+    (up-point-explored rim-source-x != 0)
+=>
+    (up-full-reset-search)
+    (up-set-target-point rim-source-x)
+    (up-filter-distance c: 5 c: 10)
+    (up-find-resource c: wood c: 8)
+    (up-filter-status c: 3 c: 0)
+    (up-find-resource c: gold c: 4)
+    (up-find-resource c: stone c: 4)
+    (up-find-resource c: 907 c: 4)
+    (up-remove-objects search-remote 2 g:== rim-kind-class)
+    (up-clean-search search-remote 44 1)
+    (up-get-search-state rim-local)
+    (up-copy-point rim-site-x rim-source-x)
+    (up-lerp-tiles rim-site-x rim-home-x c: 3)
+    (set-goal rim-hub 3)
+)
+
+(defrule
+    (goal rim-hub 3)
+    (up-compare-goal rim-remote > 0)
+    (up-set-target-object search-remote c: 0)
+=>
+    (up-get-point position-object rim-partner-x)
+    (set-goal rim-hub 4)
+)
+
+(defrule
+    (goal rim-hub 4)
+    (up-point-explored rim-partner-x != 0)
+=>
+    (up-copy-point rim-site-x rim-source-x)
+    (up-lerp-percent rim-site-x rim-partner-x c: 50)
+    (set-goal rim-shared 1)
+)
+
+(defrule
+    (up-compare-goal rim-hub >= 3)
+    (up-point-explored rim-site-x != 0)
+    (up-point-distance rim-site-x rim-home-x >= 6)
+    (up-point-distance rim-site-x rim-home-x <= 27)
+    (or (goal rim-done 0) (or (goal rim-shared 1) (wood-amount >= 225)))
+=>
+    (set-goal rim-hub 5)
+)
+
+; The age prerequisite must respect the gap too. Visit the 5x5 home grid
+; in strides of seven so a blocked row does not stall the opening.
+(defrule
+    (civ-selected incan)
+    (current-age == dark-age)
+    (building-type-count town-center > 0)
+    (unit-type-count villager >= 16)
+    (building-type-count rim-settlement > 0)
+    (building-type-count-total barracks == 0)
+    (building-type-count-total dock == 0)
+    (up-pending-objects c: barracks == 0)
+    (up-timer-status rim-yard-timer != timer-running)
+    (can-build barracks)
+=>
+    (enable-timer rim-yard-timer 2)
+    (up-get-point position-self rim-site-x)
+    (up-modify-goal rim-offset g:= rim-yard-cell)
+    (up-modify-goal rim-offset c:mod 5)
+    (up-modify-goal rim-offset c:* 4)
+    (up-modify-goal rim-offset c:- 8)
+    (up-modify-goal rim-site-x g:+ rim-offset)
+    (up-modify-goal rim-offset g:= rim-yard-cell)
+    (up-modify-goal rim-offset c:z/ 5)
+    (up-modify-goal rim-offset c:* 4)
+    (up-modify-goal rim-offset c:- 8)
+    (up-modify-goal rim-site-y g:+ rim-offset)
+    (up-bound-point rim-site-x rim-site-x)
+    (up-modify-goal rim-yard-cell c:+ 7)
+    (up-modify-goal rim-yard-cell c:mod 25)
+    (set-goal rim-touch 1)
+    (set-goal rim-blueprint barracks)
+    (set-goal rim-placement 8)
+    (set-goal rim-hub 5)
+)
+
+; The original weights still choose the army. Cover a missing opener and the
+; new Feudal step, which the former two-upgrade Eagle line did not have.
+(defrule
+    (civ-selected incan)
+    (current-age >= feudal-age)
+    (building-type-count barracks > 0)
+    (unit-type-count-total rim-champi < 3)
+    (or (town-under-attack) (and (food-amount >= 300) (gold-amount >= 125)))
+    (up-timer-status rim-infantry-timer != timer-running)
+    (up-pending-objects c: 2550 == 0)
+    (can-train rim-champi)
+=>
+    (train rim-champi)
+    (enable-timer rim-infantry-timer 15)
+)
+
+(defrule
+    (civ-selected incan)
+    (current-age >= feudal-age)
+    (unit-type-count rim-champi >= 2)
+    (can-research rim-runner)
+=>
+    (research rim-runner)
+)
+
+(defrule
+    (civ-selected incan)
+    (current-age >= castle-age)
+    (unit-type-count rim-champi >= 3)
+    (can-research rim-warrior)
+=>
+    (research rim-warrior)
+)
+
+(defrule
+    (civ-selected incan)
+    (current-age == imperial-age)
+    (unit-type-count rim-champi >= 8)
+    (can-research rim-elite)
+=>
+    (research rim-elite)
+)
+
+; Release the two IDs, not Immortal's own hunter tags or control groups.
+(defrule
+    (up-timer-status rim-pair-timer != timer-disabled)
+    (or (timer-triggered rim-pair-timer) (or (town-under-attack) (up-enemy-units-in-town > 0)))
+=>
+    (set-goal rim-bird-a -1)
+    (set-goal rim-bird-b -1)
+    (disable-timer rim-pair-timer)
+)
+
+; Finish decaying meat before taking another live bird. The livestock
+; variants and deer are deliberately absent from both searches.
+(defrule
+    (up-timer-status rim-hunt-timer != timer-running)
+    (up-timer-status rim-pair-timer != timer-running)
+    (building-type-count town-center > 0)
+    (unit-type-count villager >= 6)
+    (or (food-amount < 650) (current-age <= feudal-age))
+    (not (town-under-attack))
+    (up-enemy-units-in-town == 0)
+=>
+    (enable-timer rim-hunt-timer 6)
+    (up-full-reset-search)
+    (up-get-point position-self rim-home-x)
+    (up-set-target-point rim-home-x)
+    (up-filter-distance c: -1 c: 22)
+    (up-filter-status c: 5 c: 0)
+    (up-find-resource c: rim-wild-brown c: 10)
+    (up-find-resource c: rim-wild-white c: 10)
+    (up-find-resource c: rim-wild-black c: 10)
+    (up-reset-search 0 0 1 0)
+    (up-filter-status c: 5 c: 1)
+    (up-find-resource c: rim-wild-brown c: 10)
+    (up-find-resource c: rim-wild-white c: 10)
+    (up-find-resource c: rim-wild-black c: 10)
+    (up-remove-objects search-remote 16 <= 0)
+    (up-reset-search 0 0 1 0)
+    (up-filter-status c: 2 c: 0)
+    (up-find-resource c: rim-wild-brown c: 10)
+    (up-find-resource c: rim-wild-white c: 10)
+    (up-find-resource c: rim-wild-black c: 10)
+    (set-goal rim-chicken 1)
+    (set-goal rim-touch 1)
+)
+
+(defrule
+    (goal rim-chicken 1)
+=>
+    (up-remove-objects search-remote 20 != 0)
+    (up-clean-search search-remote -1 0)
+    (up-clean-search search-remote 44 1)
+    (up-clean-search search-remote 32 2)
+    (up-clean-search search-remote 19 2)
+    (up-get-search-state rim-local)
+)
+
+; A newly available carcass takes precedence over the previous scan cursor.
+(defrule
+    (goal rim-chicken 1)
+    (up-compare-goal rim-remote > 0)
+    (up-set-target-object search-remote c: 0)
+    (up-object-data 0 g:!= rim-flock-head)
+=>
+    (up-get-object-data 0 rim-flock-head)
+    (set-goal rim-bird-slot 0)
+)
+
+(defrule
+    (goal rim-chicken 1)
+    (up-compare-goal rim-remote > 0)
+    (up-modify-goal rim-bird-slot g:mod rim-remote)
+    (up-set-target-object search-remote g: rim-bird-slot)
+=>
+    (up-get-point position-object rim-food-x)
+    (up-modify-goal rim-bird-slot c:+ 1)
+    (set-goal rim-chicken 2)
+)
+
+(defrule
+    (goal rim-chicken 2)
+    (up-compare-goal rim-bird-slot > 1)
+    (up-point-explored rim-food-x != 15)
+    (up-set-target-object search-remote c: 0)
+=>
+    (up-get-point position-object rim-food-x)
+)
+
+(defrule
+    (goal rim-chicken 2)
+    (up-point-explored rim-food-x == 15)
+=>
+    (up-get-object-data 0 rim-bird-id)
+    (up-get-object-data 19 rim-bird-state)
+    (up-get-object-data 32 rim-bird-tasks)
+    (up-remove-objects search-remote 0 g:!= rim-bird-id)
+    (up-set-target-point rim-food-x)
+    (up-filter-distance c: -1 c: 9)
+    (up-find-local c: town-center c: 1)
+    (up-find-local c: rim-mill c: 1)
+    (up-get-search-state rim-local)
+    (set-goal rim-chicken 3)
+)
+
+(defrule
+    (goal rim-chicken 3)
+    (up-compare-goal rim-local > 0)
+=>
+    ; Tasks can count a single approaching hunter twice. Count actual IDs.
+    (up-reset-search 1 1 0 0)
+    (up-filter-distance c: -1 c: -1)
+    (up-find-local c: villager-class c: 240)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-remove-objects search-local 23 g:!= rim-bird-id)
+    (up-get-search-state rim-local)
+    (set-goal rim-bird-needed 2)
+    (up-modify-goal rim-bird-needed g:- rim-local)
+    (set-goal rim-bird-second -1)
+    (set-goal rim-chicken 4)
+)
+
+(defrule
+    (goal rim-chicken 4)
+    (goal rim-bird-needed 1)
+    (up-set-target-object search-local c: 0)
+=>
+    (up-get-object-data 0 rim-bird-second)
+)
+
+; Berry pickers give way first. Include idle villagers, but never pull a
+; farmer, builder, boar runner or a hunter from another carcass.
+(defrule
+    (goal rim-chicken 4)
+    (up-compare-goal rim-bird-needed > 0)
+    (or (goal rim-bird-tasks 0) (goal rim-bird-needed 1))
+=>
+    (up-reset-search 1 1 0 0)
+    (up-filter-distance c: -1 c: 20)
+    (up-find-local c: villager-class c: 60)
+    (up-remove-objects search-local 5 != -1)
+    (up-remove-objects search-local 6 != -1)
+    (up-remove-objects search-local 71 != -1)
+    (up-remove-objects search-local 16 > 0)
+    (up-reset-search 1 0 0 0)
+    (up-filter-include 3 609 -1 -1)
+    (up-find-local c: villager-class c: 60)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-remove-objects search-local 71 > 0)
+    (up-remove-objects search-local 23 g:== rim-bird-id)
+    (up-remove-objects search-local 73 == 5)
+    (up-remove-objects search-local 7 == 949)
+    (up-remove-objects search-local 7 == 910)
+    (up-remove-objects search-local 7 == 909)
+    (up-remove-objects search-local 7 == 958)
+    (up-remove-objects search-local 72 == 5124)
+    (up-remove-objects search-local 72 == 5123)
+    (up-remove-objects search-local 72 == 5125)
+    (up-remove-objects search-local 16 > 4)
+    (up-clean-search search-local 7 2)
+    (up-remove-objects search-local -1 g:>= rim-bird-needed)
+    (up-get-search-state rim-local)
+    (set-goal rim-chicken 6)
+)
+
+(defrule
+    (goal rim-chicken 6)
+    (goal rim-bird-state 5)
+    (goal rim-local 1)
+=>
+    (set-goal rim-bird-needed 1)
+)
+
+(defrule
+    (goal rim-chicken 6)
+    (up-compare-goal rim-local g:== rim-bird-needed)
+    (up-set-target-object search-local c: 0)
+    (up-path-distance rim-food-x 0 <= 24)
+    (up-get-object-data 0 rim-bird-first)
+    (or (goal rim-bird-needed 1)
+        (and (up-set-target-object search-local c: 1)
+             (and (up-path-distance rim-food-x 0 <= 24) (up-get-object-data 0 rim-bird-second))))
+    (up-set-target-object search-remote c: 0)
+=>
+    (up-target-objects 1 action-default -1 -1)
+    (up-modify-goal rim-bird-a g:= rim-bird-first)
+    (up-modify-goal rim-bird-b g:= rim-bird-second)
+    (enable-timer rim-pair-timer 18)
+    (set-goal rim-bird-slot 0)
+    (up-get-fact 0 0 rim-time)
+    (up-log-data 0 "RI:P%d:CHICKEN" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:GROUP=%d" g: rim-local)
+    (up-log-data 0 "RI:BIRD=%d" g: rim-bird-id)
+    (up-log-data 0 "RI:X=%d" g: rim-food-x)
+    (up-log-data 0 "RI:Y=%d" g: rim-food-y)
+)
+
+(defrule
+    (goal rim-chicken 6)
+    (goal rim-bird-b -1)
+    (up-timer-status rim-pair-timer == timer-running)
+=>
+    (enable-timer rim-pair-timer 6)
+)
+
+; A distant flock must justify a dropsite, with a builder on the home side.
+(defrule
+    (goal rim-chicken 3)
+    (goal rim-local 0)
+    (goal rim-bird-state 2)
+    (not (goal rim-hub 5))
+    (or (not (civ-selected incan)) (and (goal rim-eligible 1) (wood-amount >= 225)))
+    (wood-amount >= 200)
+    (up-timer-status rim-site-timer != timer-running)
+    (up-pending-objects c: rim-mill == 0)
+    (can-build rim-mill)
+=>
+    (up-full-reset-search)
+    (up-set-target-point rim-food-x)
+    (up-filter-distance c: -1 c: 5)
+    (up-find-resource c: rim-wild-brown c: 8)
+    (up-find-resource c: rim-wild-white c: 8)
+    (up-find-resource c: rim-wild-black c: 8)
+    (up-remove-objects search-remote 20 != 0)
+    (up-get-search-state rim-local)
+    (up-copy-point rim-drop-x rim-food-x)
+    (up-lerp-tiles rim-drop-x rim-home-x c: 4)
+    (set-goal rim-chicken 5)
+)
+
+(defrule
+    (goal rim-chicken 5)
+    (up-compare-goal rim-remote >= 4)
+    (up-point-explored rim-drop-x != 0)
+=>
+    (up-copy-point rim-site-x rim-drop-x)
+    (set-goal rim-placement 7)
+    (set-goal rim-hub 5)
+)
+
+; Check existing and pending sites, including a post for a distant flock.
+; Farms, towers, gates and walls have their own classes, unlike castles.
+(defrule
+    (goal rim-hub 5)
+    (civ-selected incan)
+=>
+    (up-full-reset-search)
+    (up-set-target-point rim-site-x)
+    (up-filter-distance c: -1 c: 7)
+    (up-find-local c: rim-settlement c: 1)
+    (up-filter-status c: 0 c: 0)
+    (up-reset-search 1 0 0 0)
+    (up-find-status-local c: rim-settlement c: 1)
+    (up-get-search-state rim-neighbors)
+    (up-filter-distance c: -1 c: 5)
+    (up-find-local c: 903 c: 24)
+    (up-reset-search 1 0 0 0)
+    (up-find-status-local c: 903 c: 24)
+    (up-remove-objects search-local 81 == 82)
+    (up-remove-objects search-local 81 == 598)
+    (up-get-search-state rim-local)
+)
+
+(defrule
+    (goal rim-hub 5)
+    (up-point-explored rim-site-x != 0)
+    (or (not (civ-selected incan)) (or (goal rim-local 0)
+        (and (goal rim-placement 8) (goal rim-neighbors 0))))
+=>
+    (up-full-reset-search)
+    (up-set-target-point rim-site-x)
+    (up-filter-distance c: -1 c: 24)
+    (up-find-local c: villager-class c: 12)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-clean-search search-local 44 1)
+    (up-get-search-state rim-local)
+    (set-goal rim-hub 6)
+)
+
+(defrule
+    (goal rim-hub 6)
+    (up-compare-goal rim-local > 0)
+    (up-set-target-object search-local c: 0)
+    (up-path-distance rim-site-x 0 <= 28)
+    (or (not (goal rim-placement 7)) (up-path-distance rim-site-x 0 <= 24))
+    (up-pending-objects g: rim-blueprint == 0)
+    (up-can-build rim-no-escrow g: rim-blueprint)
+    (up-can-build-line rim-no-escrow rim-site-x g: rim-blueprint)
+=>
+    (up-build-line rim-site-x rim-site-x g: rim-blueprint)
+    (up-get-fact 0 0 rim-time)
+    (set-goal rim-hub 7)
+)
+
+(defrule
+    (goal rim-hub 7)
+    (goal rim-placement 8)
+=>
+    (enable-timer rim-yard-timer 15)
+    (up-log-data 0 "RI:P%d:BARRACKS" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:X=%d" g: rim-site-x)
+    (up-log-data 0 "RI:Y=%d" g: rim-site-y)
+)
+
+(defrule
+    (goal rim-hub 7)
+    (goal rim-placement 7)
+=>
+    (enable-timer rim-site-timer 60)
+    (up-log-data 0 "RI:P%d:FOODPOST" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:X=%d" g: rim-drop-x)
+    (up-log-data 0 "RI:Y=%d" g: rim-drop-y)
+)
+
+(defrule
+    (goal rim-hub 7)
+    (up-compare-goal rim-placement <= 6)
+=>
+    (enable-timer rim-site-timer 45)
+    (set-goal rim-node 0)
+    (up-log-data 0 "RI:P%d:HUB" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:X=%d" g: rim-site-x)
+    (up-log-data 0 "RI:Y=%d" g: rim-site-y)
+    (up-log-data 0 "RI:P%d:SETTLEMENT" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:PLACEMENT=%d" g: rim-placement)
+)
+
+(defrule
+    (or (up-compare-goal rim-chicken > 0) (not (goal rim-placement 0)))
+=>
+    (up-full-reset-search)
+    (set-goal rim-chicken 0)
+    (set-goal rim-hub 0)
+    (set-goal rim-placement 0)
+)
+
+; Do not wait for a remote settlement to assign hunters. Only assign the
+; finishing team to an actual carcass under the TC, never to a live boar.
+(defrule
+    (game-time <= 900)
+    (building-type-count town-center > 0)
+    (unit-type-count villager >= 6)
+    (up-timer-status rim-meat-timer != timer-running)
+    (not (town-under-attack))
+    (up-enemy-units-in-town == 0)
+=>
+    (enable-timer rim-meat-timer 5)
+    (up-get-point position-self rim-home-x)
+    (up-full-reset-search)
+    (up-set-target-point rim-home-x)
+    (up-filter-distance c: -1 c: 3)
+    (up-filter-status c: 5 c: 0)
+    (up-find-resource c: 910 c: 4)
+    (up-reset-search 0 0 1 0)
+    (up-filter-status c: 5 c: 1)
+    (up-find-resource c: 910 c: 4)
+    (up-remove-objects search-remote 19 != 5)
+    (up-remove-objects search-remote 16 < 35)
+    (up-remove-objects search-remote 32 >= 3)
+    (up-clean-search search-remote 16 2)
+    (up-get-search-state rim-local)
+    (set-goal rim-meat 1)
+    (set-goal rim-touch 1)
+)
+
+(defrule
+    (goal rim-meat 1)
+    (up-compare-goal rim-remote > 0)
+    (up-set-target-object search-remote c: 0)
+=>
+    (up-get-point position-object rim-meat-x)
+    (up-set-target-point rim-meat-x)
+    (up-filter-distance c: -1 c: 7)
+    (up-find-local c: villager-class c: 20)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-remove-objects search-local 71 != 0)
+    (up-remove-objects search-local 73 == 5)
+    (up-remove-objects search-local 0 g:== rim-bird-a)
+    (up-remove-objects search-local 0 g:== rim-bird-b)
+    (up-remove-objects search-local 7 == 910)
+    (up-remove-objects search-local 5 == 602)
+    (up-remove-objects search-local 35 > 0)
+    (up-clean-search search-local 44 1)
+    (up-remove-objects search-local -1 >= 4)
+    (up-get-search-state rim-local)
+    (set-goal rim-meat 2)
+)
+
+(defrule
+    (goal rim-meat 2)
+    (up-compare-goal rim-local > 0)
+    (up-set-target-object search-local c: 0)
+    (up-path-distance rim-meat-x 0 <= 9)
+    (up-set-target-object search-remote c: 0)
+=>
+    (up-target-objects 1 action-default -1 -1)
+    (enable-timer rim-meat-timer 16)
+    (up-get-fact 0 0 rim-time)
+    (up-log-data 0 "RI:P%d:BOARFOOD" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:GROUP=%d" g: rim-local)
+    (up-log-data 0 "RI:X=%d" g: rim-meat-x)
+    (up-log-data 0 "RI:Y=%d" g: rim-meat-y)
+)
+
+(defrule
+    (up-compare-goal rim-meat > 0)
+=>
+    (up-full-reset-search)
+    (set-goal rim-meat 0)
+)

@@ -1,0 +1,217 @@
+; Only touch a small group at the contact point. Never let a rear archer
+; redirect the marching column, a transport group, or a departing relief force.
+(defrule
+    (up-timer-status tm-volley != timer-running)
+    (up-timer-status tm-support != timer-running)
+    (strategic-number sn-number-attack-groups == 0)
+    (not (enemy-buildings-in-town))
+    (or (goal gl-alert 1) (and (goal gl-raid 0) (and (up-compare-goal gl-phase >= rr-breach)
+                              (up-timer-status tm-hunt == timer-disabled))))
+    (or (unit-type-count archer-line >= 2) (or (unit-type-count skirmisher-line >= 2)
+        (or (unit-type-count hand-cannoneer >= 2) (unit-type-count cavalry-archer-line >= 2))))
+=>
+    (enable-timer tm-volley 2)
+    (set-goal gl-volley 1)
+    (set-goal gl-shooter archer-line)
+    (up-copy-point gl-check-x gl-head-x)
+    (up-modify-goal gl-limit g:= gl-target)
+)
+
+(defrule
+    (goal gl-volley 1)
+    (goal gl-alert 1)
+=>
+    (up-find-player enemy rr-attacker gl-limit)
+    (up-copy-point gl-check-x gl-home-x)
+)
+
+(defrule
+    (goal gl-volley 1)
+    (unit-type-count cavalry-archer-line >= 2)
+=>
+    (set-goal gl-shooter cavalry-archer-line)
+)
+
+(defrule
+    (goal gl-volley 1)
+    (unit-type-count hand-cannoneer >= 2)
+=>
+    (set-goal gl-shooter hand-cannoneer)
+)
+
+(defrule
+    (goal gl-volley 1)
+    (unit-type-count skirmisher-line >= 2)
+    (or (goal gl-vs-ranged 1)
+        (and (goal gl-shooter archer-line) (unit-type-count archer-line < 2)))
+=>
+    (set-goal gl-shooter skirmisher-line)
+)
+
+(defrule
+    (goal gl-volley 1)
+    (up-compare-goal gl-limit >= 1)
+    (up-compare-goal gl-limit <= 8)
+    (up-compare-goal gl-check-x >= 0)
+    (up-compare-goal gl-check-y >= 0)
+=>
+    (up-modify-sn sn-focus-player-number g:= gl-limit)
+    (set-goal gl-volley 2)
+)
+
+(defrule
+    (goal gl-volley 2)
+    (player-in-game focus-player)
+    (players-stance focus-player enemy)
+=>
+    (up-full-reset-search)
+    (up-set-target-point gl-check-x)
+    (up-filter-distance c: -1 c: 12)
+    (up-find-local g: gl-shooter c: 6)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-clean-search search-local rr-object-distance rr-search-ascending)
+    (up-get-search-state gl-local-count)
+    (set-goal gl-volley 3)
+)
+
+(defrule
+    (goal gl-volley 3)
+    (up-compare-goal gl-local-count > 0)
+    (up-set-target-object search-local c: 0)
+=>
+    (up-get-object-data object-data-range gl-range)
+    (up-get-object-data rr-reload gl-shot-window)
+    (up-get-object-data rr-windup gl-delay)
+    (up-modify-goal gl-shot-window g:- gl-delay)
+    (up-modify-goal gl-shot-window c:- 100)
+    (up-get-point position-object gl-volley-x)
+    (up-set-target-point gl-volley-x)
+    (up-filter-distance c: -1 c: 3)
+    (up-find-remote c: cavalry-class c: 6)
+    (up-find-remote c: rr-scout-class c: 3)
+    (up-find-remote c: infantry-class c: 6)
+    (up-remove-objects search-remote object-data-garrisoned > 0)
+    (up-get-search-state gl-local-count)
+    (set-goal gl-volley 4)
+)
+
+; Wind-up is part of the reload interval. Move only after the projectile has
+; left, and only if the backward step is explored and reachable.
+(defrule
+    (goal gl-volley 4)
+    (up-compare-goal gl-remote-count > 0)
+    (up-compare-goal gl-delay >= 0)
+    (up-set-target-object search-local c: 0)
+    (up-object-data rr-next-shot >= 800)
+    (up-object-data rr-next-shot g:<= gl-shot-window)
+=>
+    (up-clean-search search-remote rr-object-distance rr-search-ascending)
+    (up-set-target-object search-remote c: 0)
+    (up-get-point position-object gl-check-x)
+    (up-copy-point gl-away-x gl-volley-x)
+    (up-lerp-tiles gl-away-x gl-check-x c: -2)
+    (up-bound-point gl-away-x gl-away-x)
+    (up-set-target-object search-local c: 0)
+    (up-remove-objects search-local rr-next-shot < 800)
+    (up-remove-objects search-local rr-next-shot g:> gl-shot-window)
+    (up-remove-objects search-local rr-object-distance > 3)
+    (up-get-search-state gl-local-count)
+    (set-goal gl-volley 5)
+)
+
+(defrule
+    (goal gl-volley 5)
+    (up-compare-goal gl-local-count > 0)
+    (up-point-distance gl-away-x gl-volley-x >= 1)
+    (up-point-explored gl-away-x != 0)
+    (up-path-distance gl-away-x 1 <= 4)
+=>
+    (up-target-point gl-away-x rr-move -1 1)
+)
+
+(defrule
+    (goal gl-volley 4)
+    (goal gl-remote-count 0)
+    (up-compare-goal gl-range > 0)
+=>
+    (up-filter-distance c: -1 g: gl-range)
+    (up-find-remote c: monk c: 2)
+    (up-find-remote c: archery-class c: 6)
+    (up-find-remote c: cavalry-archer-class c: 4)
+    (up-find-remote c: rr-gunners c: 4)
+    (up-find-remote c: infantry-class c: 6)
+    (up-find-remote c: cavalry-class c: 6)
+    (up-find-remote c: rr-scout-class c: 4)
+    (up-find-remote c: villager-class c: 4)
+    (up-remove-objects search-remote object-data-garrisoned > 0)
+    (up-get-search-state gl-local-count)
+)
+
+(defrule
+    (goal gl-volley 4)
+    (up-compare-goal gl-remote-count > 0)
+=>
+    (up-clean-search search-remote object-data-hitpoints rr-search-ascending)
+    (up-set-target-object search-remote c: 0)
+    (up-get-point position-object gl-check-x)
+    (up-set-target-point gl-check-x)
+    (up-remove-objects search-local rr-object-distance g:> gl-range)
+    (up-remove-objects search-local rr-next-shot != 0)
+    (set-goal gl-volley 6)
+)
+
+(defrule
+    (goal gl-volley 6)
+    (up-object-data object-data-hitpoints <= 6)
+=>
+    (up-remove-objects search-local rr-search-index >= 2)
+)
+
+(defrule
+    (goal gl-volley 6)
+=>
+    (up-get-search-state gl-local-count)
+)
+
+(defrule
+    (goal gl-volley 6)
+    (up-compare-goal gl-local-count > 0)
+    (up-set-target-object search-remote c: 0)
+=>
+    (up-target-objects 1 action-default -1 2)
+)
+
+; Spearmen intercept only a close charge at the shooters' position.
+(defrule
+    (up-compare-goal gl-volley >= 4)
+    (unit-type-count spearman-line > 0)
+=>
+    (up-full-reset-search)
+    (up-set-target-point gl-volley-x)
+    (up-filter-distance c: -1 c: 6)
+    (up-find-local c: spearman-line c: 5)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-filter-distance c: -1 c: 3)
+    (up-find-remote c: cavalry-class c: 6)
+    (up-find-remote c: rr-scout-class c: 3)
+    (up-remove-objects search-remote object-data-garrisoned > 0)
+    (up-clean-search search-remote rr-object-distance rr-search-ascending)
+    (up-get-search-state gl-local-count)
+    (set-goal gl-volley 7)
+)
+
+(defrule
+    (goal gl-volley 7)
+    (up-compare-goal gl-local-count > 0)
+    (up-compare-goal gl-remote-count > 0)
+    (up-set-target-object search-remote c: 0)
+=>
+    (up-target-objects 1 action-default -1 2)
+)
+
+(defrule
+    (up-compare-goal gl-volley > 0)
+=>
+    (up-full-reset-search)
+    (set-goal gl-volley 0)
+)
