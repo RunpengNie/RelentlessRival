@@ -123,7 +123,7 @@ def check_commands(reference, extra_programs=()):
 
     def size(form, side):
         op, *args = form
-        if op in ("or", "and", "not"):
+        if op in ("or", "and", "not", "nand", "nor"):
             if side != "Fact" or len(args) != (1 if op == "not" else 2):
                 raise ValueError(form)
             return 1 + sum(size(arg, side) for arg in args)

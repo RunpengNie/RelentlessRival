@@ -1,0 +1,492 @@
+; Embedded after normal combat orders. State 0: observing, 1: raiding,
+; 2: returning. A charge and a raid never own the same group at once.
+(defconst rim-raid-state 1052)
+(defconst rim-line-foe 1053)
+(defconst rim-raid-index 1054)
+(defconst rim-raid-stage 1055)
+(defconst rim-line-x 1056)
+(defconst rim-line-y 1057)
+(defconst rim-worker-x 1058)
+(defconst rim-worker-y 1059)
+(defconst rim-raid-x 1060)
+(defconst rim-raid-y 1061)
+(defconst rim-depart-x 1062)
+(defconst rim-depart-y 1063)
+(defconst rim-mid-x 1064)
+(defconst rim-mid-y 1065)
+(defconst rim-raid-local 1066)
+(defconst rim-raid-remote 1068)
+(defconst rim-raid-focus 1070)
+(defconst rim-raid-victim 1071)
+(defconst rim-raid-check 1072)
+(defconst rim-raid-limit 1073)
+(defconst rim-raid-point 1074)
+(defconst rim-line-count 1075)
+(defconst rim-raid-size 1076)
+(defconst rim-raid-tick 76)
+(defconst rim-line-timer 77)
+(defconst rim-contact-timer 78)
+(defconst rim-raid-timer 79)
+(defconst rim-raid-rest 98)
+
+(defrule
+    (or (up-timer-status rim-raid-tick == timer-running)
+        (and (goal rim-raid-state 0)
+             (or (current-age < castle-age) (up-timer-status rim-raid-rest == timer-running))))
+=>
+    (up-jump-direct c: 9133)
+)
+
+(defrule
+    (true)
+=>
+    (enable-timer rim-raid-tick 2)
+    (up-modify-goal rim-raid-focus s:= sn-focus-player-number)
+    (set-goal rim-raid-stage 0)
+)
+
+; Ignore a map-wide town alarm during the host's offensive, but always
+; honor the independent check for damage in our actual economic district.
+(defrule
+    (building-type-count town-center > 0)
+    (goal rim-hold 0)
+    (goal rim-move 0)
+    (up-compare-goal rim-alert <= 0)
+    (up-timer-status rim-defend-timer != timer-running)
+    (or (up-compare-sn sn-maximum-town-size > 20)
+        (and (not (town-under-attack)) (up-enemy-units-in-town == 0)))
+    (up-compare-sn 339 >= 1)
+    (up-compare-sn 339 <= 8)
+    (up-modify-sn sn-focus-player-number s:= 339)
+    (player-valid focus-player)
+    (player-in-game focus-player)
+    (stance-toward focus-player enemy)
+    (players-stance focus-player enemy)
+=>
+    (set-goal rim-raid-stage 1)
+)
+
+; Contact, not the age of the game or the presence of walls, starts the
+; clock. Keep a screen at the front and sample only living land soldiers.
+(defrule
+    (goal rim-raid-stage 1)
+    (goal rim-raid-state 0)
+    (soldier-count >= 24)
+    (up-compare-goal vec25_x >= 0)
+    (up-compare-goal vec25_y >= 0)
+    (up-compare-goal vec26_x >= 0)
+    (up-compare-goal vec26_y >= 0)
+    (up-point-distance vec26 vec25 > 18)
+=>
+    (up-full-reset-search)
+    (up-set-target-point vec26)
+    (up-filter-include 4 -1 -1 -1)
+    (up-filter-distance c: -1 c: 12)
+    (up-find-local c: -1 c: 80)
+    (up-remove-objects search-local 2 == 922)
+    (up-remove-objects search-local 17 > 0)
+    (up-remove-objects search-local 10 <= 0)
+    (up-get-search-state rim-raid-local)
+    (up-modify-goal rim-line-count g:= rim-raid-local)
+    (up-remove-objects search-local 5 != 600)
+    (up-find-remote c: -1 c: 40)
+    (up-remove-objects search-remote 2 == 922)
+    (up-remove-objects search-remote 17 > 0)
+    (up-remove-objects search-remote 10 <= 0)
+    (up-clean-search search-remote 44 1)
+    (up-get-search-state rim-raid-local)
+    (set-goal rim-raid-stage 2)
+)
+
+(defrule
+    (goal rim-raid-stage 2)
+    (up-compare-goal rim-line-count >= 12)
+    (up-compare-goal rim-raid-local > 0)
+    (up-compare-goal rim-raid-remote >= 3)
+    (up-set-target-object search-remote c: 0)
+    (up-get-object-data 8 rim-mid-x)
+    (up-get-object-data 9 rim-mid-y)
+    (up-point-explored rim-mid-x == 15)
+=>
+    (set-goal rim-raid-stage 3)
+)
+
+(defrule
+    (goal rim-raid-stage 3)
+    (or (up-timer-status rim-contact-timer != timer-running)
+        (or (up-compare-goal rim-line-foe s:!= 339) (up-point-distance vec26 rim-line-x > 7)))
+=>
+    (up-copy-point rim-line-x vec26)
+    (up-modify-goal rim-line-foe s:= 339)
+    (set-goal rim-raid-index 0)
+    (enable-timer rim-line-timer 50)
+)
+
+(defrule
+    (goal rim-raid-stage 3)
+=>
+    (enable-timer rim-contact-timer 10)
+)
+
+; Rotate candidates rather than repeatedly selecting a protected worker.
+(defrule
+    (goal rim-raid-stage 3)
+    (timer-triggered rim-line-timer)
+    (goal rim-quarry -1)
+    (up-timer-status rim-rest-timer != timer-running)
+=>
+    (up-full-reset-search)
+    (up-set-target-point vec26)
+    (up-filter-distance c: 12 c: 46)
+    (up-find-remote c: class-villager c: 40)
+    (up-remove-objects search-remote 17 > 0)
+    (up-remove-objects search-remote 10 <= 0)
+    (up-clean-search search-remote 44 1)
+    (up-get-search-state rim-raid-local)
+    (set-goal rim-raid-stage 4)
+)
+
+(defrule
+    (goal rim-raid-stage 4)
+    (up-compare-goal rim-raid-remote > 0)
+    (up-modify-goal rim-raid-index g:mod rim-raid-remote)
+    (up-set-target-object search-remote g: rim-raid-index)
+=>
+    (up-modify-goal rim-raid-index c:+ 1)
+    (up-get-object-data 0 rim-raid-victim)
+    (up-get-point position-curr-object rim-raid-x)
+    (set-goal rim-raid-stage 6)
+)
+
+; A moving worker can pull the squad no more than six tiles. Reacquire
+; through the player's visible list, never by reading a hidden object ID.
+(defrule
+    (goal rim-raid-stage 1)
+    (goal rim-raid-state 1)
+    (up-compare-goal rim-line-foe s:== 339)
+    (up-timer-status rim-raid-timer == timer-running)
+=>
+    (up-full-reset-search)
+    (up-set-target-point rim-raid-x)
+    (up-filter-distance c: -1 c: 6)
+    (up-find-remote c: class-villager c: 40)
+    (up-remove-objects search-remote 0 g:!= rim-raid-victim)
+    (up-get-search-state rim-raid-local)
+    (set-goal rim-raid-stage 5)
+)
+
+(defrule
+    (goal rim-raid-stage 5)
+    (up-compare-goal rim-raid-remote > 0)
+    (up-set-target-object search-remote c: 0)
+=>
+    (set-goal rim-raid-stage 6)
+)
+
+(defrule
+    (goal rim-raid-stage 6)
+    (up-object-data 20 g:== rim-line-foe)
+    (up-object-data 2 == class-villager)
+    (up-object-data 19 == 2)
+    (up-object-data 17 == 0)
+    (up-object-data 10 > 0)
+    (up-get-object-data 8 rim-worker-x)
+    (up-get-object-data 9 rim-worker-y)
+    (up-point-explored rim-worker-x == 15)
+=>
+    (up-full-reset-search)
+    (up-set-target-point rim-worker-x)
+    (set-goal rim-raid-stage 7)
+)
+
+; Select a compact squad of mobile melee units. Do not pull soldiers out
+; of ongoing attacks, scouting, siege, defense or another specialist group.
+(defrule
+    (goal rim-raid-stage 7)
+    (goal rim-raid-state 0)
+=>
+    (up-filter-distance c: -1 c: 46)
+    (up-find-local c: class-cavalry c: 60)
+    (up-find-local c: class-scout c: 32)
+    (up-find-local c: class-cavalry-raider c: 24)
+    (up-find-local c: class-infantry c: 80)
+    (up-remove-objects search-local 13 < 120)
+    (up-remove-objects search-local 12 > 1)
+    (up-remove-objects search-local 10 < 35)
+    (up-remove-objects search-local 73 >= 7)
+    (up-remove-objects search-local 17 > 0)
+    (up-remove-objects search-local 5 == 600)
+    (up-remove-objects search-local 5 == 601)
+    (up-remove-objects search-local 5 == 605)
+    (up-remove-objects search-local 23 > 0)
+    (up-remove-objects search-local 35 > 0)
+    (up-remove-objects search-local 81 == 1744)
+    (up-set-target-point vec25)
+    (up-remove-objects search-local 44 <= 18)
+    (up-set-target-point vec26)
+    (up-remove-objects search-local 44 > 16)
+    (up-set-target-point rim-worker-x)
+    (up-clean-search search-local -1 0)
+    (up-clean-search search-local 44 1)
+    (up-remove-objects search-local -1 >= 12)
+    (up-get-search-state rim-raid-local)
+    (up-modify-goal rim-raid-check g:= rim-raid-local)
+    (set-goal rim-raid-stage 8)
+)
+
+; A short path for the leader does not imply one for the rest of a group.
+(defrule
+    (goal rim-raid-stage 8)
+    (up-compare-goal rim-raid-check > 0)
+    (up-modify-goal rim-raid-check c:- 1)
+    (up-set-target-object search-local g: rim-raid-check)
+    (up-get-object-data 44 rim-raid-limit)
+    (up-modify-goal rim-raid-limit c:+ 6)
+    (up-path-distance rim-worker-x 1 g:> rim-raid-limit)
+=>
+    (up-remove-objects search-local -1 g:== rim-raid-check)
+    (up-get-search-state rim-raid-local)
+)
+
+(defrule
+    (goal rim-raid-stage 8)
+    (up-compare-goal rim-raid-check > 0)
+=>
+    (up-jump-rule -2)
+)
+
+(defrule
+    (goal rim-raid-stage 8)
+    (up-compare-goal rim-raid-local >= 3)
+    (up-set-target-object search-local c: 0)
+=>
+    (up-get-point position-curr-object rim-depart-x)
+    (up-set-target-point rim-depart-x)
+    (up-remove-objects search-local 44 > 8)
+    (up-clean-search search-local 13 2)
+    (up-remove-objects search-local -1 >= 4)
+    (up-get-search-state rim-raid-local)
+    (set-goal rim-raid-stage 9)
+)
+
+(defrule
+    (goal rim-raid-stage 9)
+    (up-compare-goal rim-raid-local >= 3)
+=>
+    (set-goal rim-raid-stage 11)
+)
+
+(defrule
+    (goal rim-raid-stage 7)
+    (goal rim-raid-state 1)
+=>
+    (up-set-group search-local c: rim-riders)
+    (up-remove-objects search-local 20 != my-player-number)
+    (up-remove-objects search-local 73 != rim-riders)
+    (up-remove-objects search-local 17 > 0)
+    (up-remove-objects search-local 10 <= 0)
+    (up-clean-search search-local 44 1)
+    (up-get-search-state rim-raid-local)
+    (up-modify-goal rim-raid-size g:= rim-raid-local)
+    (up-remove-objects search-local 35 > 0)
+    (up-get-search-state rim-raid-local)
+    (set-goal rim-raid-stage 10)
+)
+
+(defrule
+    (goal rim-raid-stage 10)
+    (up-compare-goal rim-raid-local >= 2)
+    (up-compare-goal rim-raid-local g:== rim-raid-size)
+    (up-set-target-object search-local c: 0)
+    (up-get-object-data 44 rim-raid-limit)
+    (up-modify-goal rim-raid-limit c:+ 6)
+    (or (up-compare-goal rim-raid-limit <= 7) (up-path-distance rim-worker-x 1 g:<= rim-raid-limit))
+=>
+    (set-goal rim-raid-stage 11)
+)
+
+; Check the worker and the approach against every hostile seat, including
+; an ally of the worker's owner. A dangerous midpoint vetoes the sortie.
+(defrule
+    (goal rim-raid-stage 11)
+    (up-set-target-object search-local c: 0)
+=>
+    (up-get-point position-curr-object rim-mid-x)
+    (up-lerp-percent rim-mid-x rim-worker-x c: 50)
+    (up-set-target-point rim-worker-x)
+    (set-goal rim-raid-point 0)
+    (set-goal rim-raid-remote 0)
+    (set-strategic-number sn-focus-player-number 1)
+    (set-goal rim-raid-stage 12)
+)
+
+(defrule
+    (goal rim-raid-stage 12)
+    (player-valid focus-player)
+    (player-in-game focus-player)
+    (stance-toward focus-player enemy)
+=>
+    (up-reset-search 0 0 1 1)
+    (up-filter-include -1 -1 -1 -1)
+    (up-filter-distance c: -1 c: 13)
+    (up-find-remote c: castle c: 1)
+    (up-find-remote c: class-tower c: 1)
+    (up-find-remote c: town-center c: 1)
+    (up-find-remote c: 1665 c: 1)
+    (up-find-remote c: 1806 c: 1)
+    (up-filter-status c: 2 c: 1)
+    (up-find-status-remote c: castle c: 1)
+    (up-find-status-remote c: class-tower c: 1)
+    (up-find-status-remote c: town-center c: 1)
+    (up-find-status-remote c: 1665 c: 1)
+    (up-find-status-remote c: 1806 c: 1)
+    (up-reset-search 0 0 1 0)
+    (up-filter-status c: 2 c: 0)
+    (up-filter-distance c: -1 c: 9)
+    (up-filter-include 4 -1 -1 -1)
+    (up-find-remote c: -1 c: 12)
+    (up-reset-search 0 0 1 0)
+    (up-filter-include 6 -1 -1 -1)
+    (up-find-remote c: -1 c: 4)
+    (up-remove-objects search-remote 10 <= 0)
+    (up-get-search-state rim-raid-local)
+)
+
+(defrule
+    (goal rim-raid-stage 12)
+    (goal rim-raid-remote 0)
+    (up-compare-sn sn-focus-player-number < 8)
+=>
+    (up-modify-sn sn-focus-player-number c:+ 1)
+    (up-jump-rule -2)
+)
+
+(defrule
+    (goal rim-raid-stage 12)
+    (goal rim-raid-point 0)
+    (goal rim-raid-remote 0)
+    (up-point-explored rim-mid-x != 0)
+=>
+    (set-goal rim-raid-point 1)
+    (up-set-target-point rim-mid-x)
+    (set-strategic-number sn-focus-player-number 1)
+    (up-jump-rule -3)
+)
+
+(defrule
+    (goal rim-raid-stage 12)
+    (goal rim-raid-point 1)
+    (goal rim-raid-remote 0)
+=>
+    (up-reset-search 0 0 1 1)
+    (up-modify-sn sn-focus-player-number g:= rim-line-foe)
+    (set-goal rim-raid-stage 13)
+)
+
+(defrule
+    (goal rim-raid-stage 13)
+    (up-add-object-by-id search-remote g: rim-raid-victim)
+    (up-set-target-object search-remote c: 0)
+    (up-object-data 20 g:== rim-line-foe)
+    (up-object-data 2 == class-villager)
+=>
+    (set-goal rim-raid-stage 14)
+)
+
+(defrule
+    (goal rim-raid-stage 14)
+    (goal rim-raid-state 1)
+=>
+    (up-remove-objects search-local 49 != 1)
+    (up-remove-objects search-local 23 g:== rim-raid-victim)
+    (up-get-search-state rim-raid-local)
+)
+
+(defrule
+    (goal rim-raid-stage 14)
+    (goal rim-raid-state 0)
+=>
+    (up-create-group 0 0 c: rim-riders)
+    (up-modify-group-flag 1 c: rim-riders)
+    (set-goal rim-raid-state 1)
+    (enable-timer rim-raid-timer 38)
+    (up-log-data 0 "RI:P%d:RAID" c: my-player-number)
+    (up-log-data 0 "RI:SEC=%d" g: timeSec)
+    (up-log-data 0 "RI:TARGET=%d" g: rim-line-foe)
+    (up-log-data 0 "RI:VICTIM=%d" g: rim-raid-victim)
+    (up-log-data 0 "RI:GROUP=%d" g: rim-raid-local)
+    (up-log-data 0 "RI:X=%d" g: rim-worker-x)
+    (up-log-data 0 "RI:Y=%d" g: rim-worker-y)
+)
+
+(defrule
+    (goal rim-raid-stage 14)
+    (up-compare-goal rim-raid-local > 0)
+=>
+    (up-target-objects 1 action-default -1 stance-defensive)
+)
+
+; Keep the survivors out of host formations while they break contact.
+(defrule
+    (goal rim-raid-state 1)
+    (up-compare-goal rim-raid-stage != 14)
+=>
+    (up-full-reset-search)
+    (up-set-group search-local c: rim-riders)
+    (up-remove-objects search-local 20 != my-player-number)
+    (up-remove-objects search-local 73 != rim-riders)
+    (up-remove-objects search-local 17 > 0)
+    (up-remove-objects search-local 10 <= 0)
+    (up-get-search-state rim-raid-local)
+    (set-goal rim-raid-state 2)
+    (enable-timer rim-raid-timer 8)
+    (enable-timer rim-raid-rest 90)
+    (disable-timer rim-contact-timer)
+    (up-log-data 0 "RI:P%d:RAIDBACK" c: my-player-number)
+    (up-log-data 0 "RI:SEC=%d" g: timeSec)
+    (up-log-data 0 "RI:VICTIM=%d" g: rim-raid-victim)
+    (up-log-data 0 "RI:GROUP=%d" g: rim-raid-local)
+    (set-goal rim-raid-stage 15)
+)
+
+(defrule
+    (goal rim-raid-stage 15)
+    (or (up-timer-status rim-defend-timer == timer-running)
+        (or (or (up-compare-goal rim-alert > 0) (up-compare-goal rim-hold > 0))
+            (and (up-compare-sn sn-maximum-town-size <= 20)
+                 (or (town-under-attack) (up-enemy-units-in-town > 0)))))
+=>
+    (up-get-point position-self rim-depart-x)
+)
+
+(defrule
+    (goal rim-raid-stage 15)
+    (up-compare-goal rim-raid-local > 0)
+    (up-compare-goal rim-depart-x >= 0)
+=>
+    (up-target-point rim-depart-x action-move -1 stance-defensive)
+)
+
+(defrule
+    (goal rim-raid-state 2)
+    (timer-triggered rim-raid-timer)
+=>
+    (up-full-reset-search)
+    (up-set-group search-local c: rim-riders)
+    (up-remove-objects search-local 20 != my-player-number)
+    (up-remove-objects search-local 73 != rim-riders)
+    (up-create-group 0 0 c: rim-riders)
+    (up-modify-group-flag 0 c: rim-riders)
+    (up-reset-group c: rim-riders)
+    (set-goal rim-raid-state 0)
+    (disable-timer rim-raid-timer)
+)
+
+(defrule
+    (true)
+=>
+    (up-modify-sn sn-focus-player-number g:= rim-raid-focus)
+    (up-full-reset-search)
+    (up-set-precise-target-point vec22)
+    (up-jump-direct c: 9133)
+)

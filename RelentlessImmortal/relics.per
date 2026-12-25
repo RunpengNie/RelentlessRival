@@ -1,32 +1,18 @@
 ; Reserve one monk, not a whole monastery. The host excludes this ID from
 ; combat selection until the next scan can renew the assignment.
-(defconst rim-relic-stage 750)
 (defconst rim-relic-x 751)
 (defconst rim-relic-y 752)
 (defconst rim-relic-id 753)
-(defconst rim-relic-slot 754)
 (defconst rim-relic-focus 755)
-(defconst rim-relic-foe 756)
 (defconst rim-church-x 757)
 (defconst rim-church-y 758)
 (defconst rim-church-id 759)
 (defconst rim-previous 760)
 (defconst rim-held 761)
-(defconst rim-last-held 762)
 (defconst rim-relic-timer 90)
 (defconst rim-trip-timer 91)
 (defconst rim-relic 285)
 (defconst rim-carrier 286)
-
-(defrule
-    (true)
-=>
-    (set-goal rim-courier -1)
-    (set-goal rim-relic-stage 0)
-    (set-goal rim-relic-slot 0)
-    (set-goal rim-last-held 0)
-    (disable-self)
-)
 
 (defrule
     (current-age >= castle-age)
@@ -111,8 +97,10 @@
 (defrule
     (goal rim-relic-stage 1)
     (goal rim-local 0)
-    (not (town-under-attack))
-    (up-enemy-units-in-town == 0)
+    (up-timer-status rim-defend-timer != timer-running)
+    (or (and (not (town-under-attack)) (up-enemy-units-in-town == 0))
+        (and (up-compare-sn sn-maximum-town-size > 20)
+             (and (up-timer-status rim-breach-timer != timer-disabled) (up-compare-goal rim-alert == 0))))
 =>
     (up-full-reset-search)
     (up-get-point position-self rim-home-x)
@@ -148,34 +136,50 @@
     (goal rim-relic-stage 4)
     (up-point-explored rim-relic-x != 0)
 =>
-    (up-find-player enemy find-closest rim-relic-foe)
+    (set-strategic-number sn-focus-player-number 1)
     (up-full-reset-search)
     (up-set-target-point rim-relic-x)
     (set-goal rim-remote 0)
     (set-goal rim-relic-stage 5)
 )
 
+; The nearest opponent is not necessarily the one guarding the relic.
 (defrule
     (goal rim-relic-stage 5)
-    (or (up-compare-goal rim-relic-foe < 1) (up-compare-goal rim-relic-foe > 8))
+    (player-valid focus-player)
+    (player-in-game focus-player)
+    (stance-toward focus-player enemy)
 =>
-    (up-find-player enemy bf-ordered rim-relic-foe)
-)
-
-(defrule
-    (goal rim-relic-stage 5)
-    (up-compare-goal rim-relic-foe >= 1)
-    (up-compare-goal rim-relic-foe <= 8)
-=>
-    (up-modify-sn sn-focus-player-number g:= rim-relic-foe)
+    (up-reset-search 0 0 1 1)
+    (up-filter-include -1 -1 -1 -1)
     (up-filter-distance c: -1 c: 14)
     (up-find-remote c: town-center c: 1)
     (up-find-remote c: castle c: 1)
     (up-find-remote c: 952 c: 1)
+    (up-find-remote c: 1665 c: 1)
+    (up-find-remote c: 1806 c: 1)
+    (up-reset-search 0 0 1 0)
+    (up-filter-status c: 2 c: 1)
+    (up-find-status-remote c: town-center c: 1)
+    (up-find-status-remote c: castle c: 1)
+    (up-find-status-remote c: 952 c: 1)
+    (up-find-status-remote c: 1665 c: 1)
+    (up-find-status-remote c: 1806 c: 1)
+    (up-reset-search 0 0 1 0)
+    (up-filter-status c: 2 c: 0)
     (up-filter-include 4 -1 -1 -1)
     (up-filter-distance c: -1 c: 10)
     (up-find-remote c: -1 c: 1)
     (up-get-search-state rim-local)
+)
+
+(defrule
+    (goal rim-relic-stage 5)
+    (goal rim-remote 0)
+    (up-compare-sn sn-focus-player-number < 8)
+=>
+    (up-modify-sn sn-focus-player-number c:+ 1)
+    (up-jump-rule -2)
 )
 
 (defrule
@@ -212,6 +216,7 @@
     (up-full-reset-search)
     (up-set-target-point rim-relic-x)
     (up-find-local c: monk c: 16)
+    (up-remove-objects search-local 73 >= rim-battery)
     (up-remove-objects search-local object-data-garrisoned > 0)
     (up-remove-objects search-local 35 > 0)
     (up-remove-objects search-local 5 == 603)

@@ -3,10 +3,12 @@
 from math import dist
 
 
-def obj(point, *types, player=1, cmd=4, hp=60, base=0, cooldown=0, reach=0, action=-1, gather=-1, speed=100):
+def obj(point, *types, player=1, cmd=4, hp=60, base=0, cooldown=0, reach=0, action=-1, gather=-1,
+        speed=100, pierce=0, min_range=0):
     return {"point": point, "types": types, "player": player, "cmd": cmd,
             "object-data-hitpoints": hp, "object-data-range": reach,
-            5: action, 6: -1, 7: -1, 13: speed, 16: 0, 19: 2, 23: -1, 32: 0, 35: 0, 54: 2000, 55: cooldown,
+            5: action, 6: -1, 7: -1, 13: speed, 16: 0, 19: 2, 23: -1, 27: pierce, 32: 0, 35: 0, 49: 0,
+            54: 2000, 55: cooldown, 62: min_range,
             71: gather, 72: -1, 73: 0, 81: base, 82: base, 90: 350}
 
 
@@ -72,15 +74,21 @@ class Searches:
             return item[81]
         if name == 2:
             return next((t for t in item["types"] if isinstance(t, int) and 900 <= t < 970), -1)
+        if name == 4:
+            return item["cmd"]
+        if name in (8, 9):
+            return int(item["point"][name - 8])
         if name == 10:
             return item["object-data-hitpoints"]
+        if name == 12:
+            return item["object-data-range"]
         if name in (38, 39):
             return round(item["point"][name - 38] * 100)
         if name == 20:
             return item["player"]
         if name == 44:
             return round(dist(item["point"], self.center))
-        if name == 80:
+        if name in (45, 80):
             return round(dist(item["point"], self.center) * 100)
         if name in (17, "object-data-garrisoned"):
             return item.get("garrisoned", 0)
@@ -126,6 +134,8 @@ class Searches:
                 if ai.value(flag):
                     self.lists[source].clear()
                     self.last[source] = 0
+        elif op == "up-find-player-flare":
+            self.store(a[1], facts.get("flares", {}).get(ai.state["sn-focus-player-number"], (-1, -1)))
         elif op == "up-get-point":
             if a[0] in ("position-object", "position-curr-object") and self.target is not None:
                 pt = tuple(int(v) for v in self.target["point"])
@@ -135,10 +145,12 @@ class Searches:
         elif op in ("up-copy-point", "up-bound-point"):
             pt = self.point(a[1])
             if op == "up-bound-point":
-                pt = tuple(max(0, min(v, 119)) for v in pt)
+                edge = facts.get("map-size", 120) - 1
+                pt = tuple(max(0, min(v, edge)) for v in pt)
             self.store(a[0], pt)
         elif op == "up-bound-precise-point":
-            self.store(a[0], tuple(max(0, min(v, 11999)) for v in self.point(a[0])))
+            edge = facts.get("map-size", 120) * 100 - 1
+            self.store(a[0], tuple(max(0, min(v, edge)) for v in self.point(a[0])))
         elif op in ("up-add-point", "up-lerp-tiles", "up-cross-tiles", "up-lerp-percent"):
             p, q = self.point(a[0]), self.point(a[1])
             amount = self.arg(*a[2:])
@@ -173,7 +185,11 @@ class Searches:
         elif op == "up-find-resource":
             self.find("search-remote", self.arg(*a[:2]), self.arg(*a[2:]), resource=True, filtered=True)
         elif op == "up-add-object-by-id":
-            self.lists[a[0]].extend(o for o in facts.get("objects", ()) if id(o) == self.arg(*a[1:]))
+            for o in facts.get("objects", ()):
+                if id(o) == self.arg(*a[1:]):
+                    self.lists[a[0]].append(o)
+                    return True
+            return False
         elif op == "up-set-target-by-id":
             for o in facts.get("objects", ()):
                 if id(o) == self.arg(*a):
@@ -212,10 +228,17 @@ class Searches:
             group = self.groups.get(self.arg(*a[1:]), [])
             live = {id(o) for o in facts.get("objects", [])}
             self.lists[a[0]] = [o for o in group if id(o) in live]
+        elif op == "up-modify-group-flag":
+            group = self.arg(*a[1:])
+            for unit in self.groups.get(group, []):
+                if unit["player"] != facts["player-number"]:
+                    raise ValueError("Cannot change another player's group flag")
+                unit[73] = group if ai.value(a[0]) else -2
         elif op == "up-reset-group":
             self.groups.pop(self.arg(*a), None)
         elif op in ("up-target-point", "up-target-objects"):
-            target = self.point(a[0]) if op == "up-target-point" else self.target["point"]
+            target = self.target["point"] if op == "up-target-objects" else (
+                self.center if a[0] == "0" else self.point(a[0]))
             self.orders.append((ai.value(a[1]), target, self.lists["search-local"].copy()))
             return False
         elif op == "up-build-line":

@@ -1,0 +1,121 @@
+; Run after the host's last movement order. The economy scan recorded
+; an actual victim at home, not just a map-wide town alarm.
+(defrule
+    (up-timer-status rim-defend-timer == timer-running)
+    (up-timer-status rim-recall-timer != timer-running)
+    (soldier-count >= 4)
+=>
+    (up-full-reset-search)
+    (up-set-target-point rim-danger-x)
+    (up-filter-distance c: 18 c: -1)
+    (up-filter-include 4 -1 -1 -1)
+    (up-find-local c: -1 c: 240)
+    (up-remove-objects search-local 2 == 913)
+    (up-remove-objects search-local 2 == 922)
+    (up-remove-objects search-local 2 == 951)
+    (up-remove-objects search-local 2 == 954)
+    (up-remove-objects search-local 81 == 1744)
+    (up-remove-objects search-local 5 == 600)
+    (up-remove-objects search-local 5 == 605)
+    (up-remove-objects search-local 17 > 0)
+    (up-remove-objects search-local 73 >= rim-battery)
+    (up-get-search-state rim-responders)
+    (up-target-point rim-danger-x action-attack-move -1 stance-defensive)
+    (enable-timer rim-recall-timer 12)
+    (up-log-data 0 "RI:P%d:RECALL" c: my-player-number)
+    (up-log-data 0 "RI:SEC=%d" g: timeSec)
+    (up-log-data 0 "RI:GROUP=%d" g: rim-responders)
+    (up-log-data 0 "RI:X=%d" g: rim-danger-x)
+    (up-log-data 0 "RI:Y=%d" g: rim-danger-y)
+)
+
+; Wolves and snakes share class 910 with edible hunt. Search the
+; predator's target, which remains readable while its victim is marching.
+(defrule
+    (true)
+=>
+    (up-modify-goal rim-guard-focus s:= sn-focus-player-number)
+    (up-full-reset-search)
+    (set-strategic-number sn-focus-player-number 0)
+    (up-find-remote c: class-predator-animal c: 40)
+    (up-remove-objects search-remote 16 > 0)
+    (up-remove-objects search-remote 19 != 2)
+    (up-remove-objects search-remote 10 <= 0)
+    (up-remove-objects search-remote 23 <= 0)
+    (up-get-search-state rim-responders)
+    (up-modify-goal rim-beast-index g:= rim-beasts)
+    (set-goal rim-wild-victim -1)
+    (set-goal rim-guard-stage 0)
+)
+
+(defrule
+    (up-compare-goal rim-beast-index > 0)
+    (up-modify-goal rim-beast-index c:- 1)
+    (up-set-target-object search-remote g: rim-beast-index)
+=>
+    (up-get-object-data 0 rim-beast-id)
+    (up-get-object-data 23 rim-protected)
+    (up-get-point position-curr-object rim-beast-x)
+    (up-reset-search 1 1 0 0)
+    (up-set-target-point rim-beast-x)
+    (set-goal rim-guard-stage 1)
+)
+
+(defrule
+    (goal rim-guard-stage 1)
+    (up-point-explored rim-beast-x == 15)
+    (up-set-target-by-id g: rim-protected)
+    (up-object-data 20 == my-player-number)
+    (up-object-data 4 == 4)
+    (up-object-data 17 == 0)
+    (up-object-data 73 < rim-battery)
+    (up-object-data 44 <= 5)
+    (or (up-object-data 2 == 906) (or (up-object-data 2 == 900)
+        (or (up-object-data 2 == 944) (or (up-object-data 2 == 912) (up-object-data 2 == 936)))))
+=>
+    (up-modify-goal rim-wild-victim g:= rim-protected)
+    (up-add-object-by-id search-local g: rim-protected)
+    (up-filter-distance c: -1 c: 4)
+    (up-find-local c: class-archery c: 12)
+    (up-find-local c: class-hand-cannoneer c: 6)
+    (up-find-local c: class-infantry c: 6)
+    (up-remove-objects search-local 17 > 0)
+    (up-remove-objects search-local 73 >= rim-battery)
+    (up-remove-objects search-local 5 == 600)
+    (up-remove-objects search-local 5 == 605)
+    (up-remove-objects search-local 23 g:== rim-beast-id)
+    (up-clean-search search-local -1 0)
+    (up-remove-objects search-local -1 >= 4)
+    (up-get-search-state rim-responders)
+    (set-goal rim-guard-stage 2)
+)
+
+(defrule
+    (goal rim-guard-stage 2)
+    (up-compare-goal rim-responders > 0)
+    (up-set-target-object search-remote g: rim-beast-index)
+    (up-object-data 0 g:== rim-beast-id)
+=>
+    (up-target-objects 1 action-default -1 stance-defensive)
+    (up-log-data 0 "RI:P%d:WILDLIFE" c: my-player-number)
+    (up-log-data 0 "RI:SEC=%d" g: timeSec)
+    (up-log-data 0 "RI:BEAST=%d" g: rim-beast-id)
+    (up-log-data 0 "RI:VICTIM=%d" g: rim-protected)
+    (up-log-data 0 "RI:GROUP=%d" g: rim-responders)
+)
+
+(defrule
+    (up-compare-goal rim-beast-index > 0)
+=>
+    (set-goal rim-guard-stage 0)
+    (up-jump-rule -4)
+)
+
+(defrule
+    (true)
+=>
+    (up-modify-sn sn-focus-player-number g:= rim-guard-focus)
+    (up-full-reset-search)
+    (up-set-precise-target-point vec22)
+    (up-jump-direct c: 9736)
+)

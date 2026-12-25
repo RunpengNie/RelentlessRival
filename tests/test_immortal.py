@@ -11,7 +11,7 @@ from duc import forest_gap, obj
 from test_ai import Snapshot, compile_rules, parse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from RelentlessImmortal import build
+from RelentlessImmortal import build, orders
 
 
 @cache
@@ -41,7 +41,8 @@ def extension(inca, multiplayer=False):
 
 def player(inca=False, role="solo"):
     ai = Snapshot(role, script=extension(inca))
-    ai.state.update({"sn-focus-player-number": 7, "vec22_x": 1300, "vec22_y": 2900})
+    ai.state.update({"sn-focus-player-number": 7, "sn-maximum-town-size": 12, "vec22_x": 1300, "vec22_y": 2900,
+                     "vec26_x": 20, "vec26_y": 50})
     ai.facts.update({"civ-selected incan": inca, "points": {"position-self": (20, 50)}})
     return ai
 
@@ -55,10 +56,11 @@ def host_rules():
 
 
 def fragment(*numbers):
-    """Execute a straight-line portion of the actual patched host with supplied registers."""
+    """Follow forward jumps inside the chosen fragment; expose calls outside it as orders."""
     constants, rules = host_rules()
     selected = compile_rules(parse("\n".join(rules[n] for n in numbers)))[1]
     ai = Snapshot(script=(constants, selected))
+    ai.jump_targets = {number: index for index, number in enumerate(numbers)}
     ai.goals.update({constants["vec41"]: "vec41_F", constants["vec41"] + 2: "vec41_S"})
     return ai
 
@@ -82,15 +84,27 @@ class Assembly(unittest.TestCase):
             build.package(b"not the expected Immortal")
 
     @unittest.skipUnless(build.ORIGINAL.is_file(), "local Immortal v0.10f required")
-    def test_every_jump_and_return_stays_in_its_rule_and_only_local_capabilities_change(self):
+    def test_only_repacked_paths_change_jumps_and_no_addresses_shift(self):
         old = build.ORIGINAL.read_text("ascii")
         host = package()[f"{build.NAME}.per"]
         before = build.RULE.split(old)[2::2]
         after = build.RULE.split(host)[2::2]
         self.assertEqual(len(after), 9736)
         self.assertEqual(len(before), len(after))
+        self.assertLessEqual(len(after) + len(extension(True)[1]), 10000)
+        redirects = {0: 32, 31: 210, 32: "_fcn_script_body_", 209: "_fcn_script_body_",
+                     4861: 4953, 4910: 4953, 6046: 6096, 9139: 9736, 9735: build.RAID_ENTRY}
+        field = build.embedded_rules(build.RAID)
         for i, (a, b) in enumerate(zip(before, after)):
-            self.assertEqual(build.JUMPS.findall(a), build.JUMPS.findall(b), i)
+            expected = [] if 31 <= i <= 260 or 4861 <= i < 4953 or 9133 <= i <= 9139 else build.JUMPS.findall(a)
+            if build.RAID_ENTRY <= i < build.RAID_ENTRY + len(field):
+                expected = build.JUMPS.findall(field[i - build.RAID_ENTRY])
+                self.assertNotRegex(b, r"up-jump-direct (?!c: 9133\))")
+            if i in redirects:
+                expected = [f"(up-jump-direct c: {redirects[i]})"]
+            if i in (202, 9138):
+                expected = ["(up-jump-rule -4)"]
+            self.assertEqual(build.JUMPS.findall(b), expected, i)
             self.assertEqual(a.count("(defrule"), b.count("(defrule"), i)
         self.assertEqual(before[15], after[15])  # Opponent's count table.
         self.assertEqual(before[6258], after[6258])  # Obsolete mining camp deletion.
@@ -110,6 +124,33 @@ class Assembly(unittest.TestCase):
             self.assertEqual(ai.state["var1174"], 1 if inca else 2)
 
     @unittest.skipUnless(build.ORIGINAL.is_file(), "local Immortal v0.10f required")
+    def test_repacked_weights_match_every_civilization_and_age_including_unknown(self):
+        values, new = host_rules()
+        old = build.RULE.split(build.ORIGINAL.read_text("ascii"))[2::2]
+
+        def table(rules, first, stop):
+            section = "".join(rules[first:stop]) + "(defrule (true) => (do-nothing))"
+            ai = Snapshot(script=(values, compile_rules(parse(section))[1]))
+            ai.jump_targets = {n: n - first for n in range(first, stop + 1)}
+            return ai
+
+        for first, stop, array in ((30, 261, "array23"), (4861, 4999, "array7")):
+            civs = set(re.findall(r"players-civ target ([\w-]+)", "".join(old[first:stop])))
+            self.assertEqual(len(civs), 45)
+            original, packed = table(old, first, stop), table(new, first, stop)
+            for stage in range(6):
+                for civ in sorted(civs) + ["unknown"]:
+                    rows = []
+                    for ai in (original, packed):
+                        ai.facts = {f"players-civ target {civ}": True}
+                        ai.state.update({"349": stage, **{f"{array}_{n}": n - 8 for n in range(16)}})
+                        events = ai.step()
+                        self.assertNotIn("attack-now", events)
+                        self.assertNotIn("up-jump-direct c: 9133", events)
+                        rows.append([ai.state[f"{array}_{n}"] for n in range(16)])
+                    self.assertEqual(*rows, (array, stage, civ))
+
+    @unittest.skipUnless(build.ORIGINAL.is_file(), "local Immortal v0.10f required")
     def test_actual_drive_selectors_leave_deer_but_remove_the_three_wild_chickens(self):
         host = package()[f"{build.NAME}.per"]
         rules = build.RULE.split(host)[2::2]
@@ -126,11 +167,482 @@ class Assembly(unittest.TestCase):
 
     @unittest.skipUnless((build.RESOURCES / "commands.js").is_file(), "local AIRef required")
     def test_extension_commands(self):
-        check_commands(build.RESOURCES / "commands.js", [extension(True), extension(False)])
+        if build.ORIGINAL.is_file():
+            files = package()
+            source = re.sub(r'\(load "RelentlessImmortal/(\w+)"\)', lambda m: files[m[1] + ".per"],
+                            files[build.NAME + ".per"])
+            used = set(re.findall(r"\brim-[\w-]+", source))
+            for inca in (False, True):
+                for multi in (False, True):
+                    flags = {"INCAN-CIV"} if inca else set()
+                    if multi:
+                        flags.add("UP-MULTIPLAYER-GAME")
+                    with self.subTest(inca=inca, multiplayer=multi):
+                        symbols, rules = compile_rules(parse(source, flags))
+                        self.assertFalse(used - symbols.keys())
+                        self.assertLessEqual(len(rules), 10000)
+                        self.assertEqual(any(a[0] == "cc-add-resource" for _, acts in rules for a in acts), not multi)
+                        check_commands(build.RESOURCES / "commands.js", [(symbols, rules)])
+            return
+        chat = compile_rules(parse("".join(orders.command_rules())))
+        guard = compile_rules(parse("".join(build.guard_rules())))
+        raid = compile_rules(parse(build.RAID.read_text("ascii")))
+        check_commands(build.RESOURCES / "commands.js", [extension(True), extension(False), chat, guard, raid])
+
+
+@unittest.skipUnless(build.ORIGINAL.is_file(), "local Immortal v0.10f required")
+class Chat(unittest.TestCase):
+    def player(self):
+        ai = fragment(0, *range(orders.ENTRY, orders.TABLE), 3573, 4077, 4175)
+        ai.duc.store("vec21", (0, 0))
+        ai.state.update({"loopCounter": 0, "timeSec": 0, "339": 2, "161": 7, "boolvar79": 0,
+                         "boolvar503": 0, "sn-focus-player-number": 7, "rim-courier": -1})
+        ai.facts.update({"humans": {2, 3, 4}, "enemies": {2, 6}, "allies": {3, 4, 5}, "taunts": set(),
+                         "points": {"position-self": (20, 20), "position-focus-player": (50, 50)}})
+        ai.step()
+        ai.state["loopCounter"] = 1
+        ai.duc.store("vec26", (30, 30))
+        return ai
+
+    def say(self, ai, number, sender=3, now=100):
+        ai.facts["taunts"].add((sender, number))
+        ai.state["timeSec"] = now
+        events = ai.step(now)
+        self.assertEqual(ai.state["sn-focus-player-number"], 7)
+        return events
+
+    def test_entire_panel_acknowledges_once_and_public_taunts_do_not_grant_control(self):
+        ai = self.player()
+        for n in range(1, 104):  # 104/105 have a dedicated priority path through the GG decision.
+            with self.subTest(number=n):
+                self.assertIn(f"RI:COMMAND={n}", self.say(ai, n, now=90 * n))
+                self.assertFalse(ai.facts["taunts"])
+                self.assertFalse(any(e.startswith("RI:COMMAND=") for e in ai.step(90 * n + 1)))
+        ai = self.player()
+        ai.facts["taunts"] = {(p, n) for p in (2, 5) for n in (3, 31, 45, 58, 69, 87)}
+        self.assertFalse(ai.step(99))
+        self.assertIn('chat-to-player focus-player "RI:P1 Ha!"', self.say(ai, 11, sender=2))
+        self.assertIn("RI:FROM=2", self.say(ai, 12, sender=2))
+        self.assertEqual(ai.state["rim-move"], 0)
+        self.assertEqual(ai.state["rim-force"], 0)
+        self.assertEqual(ai.state["rim-donor"], 0)
+
+    def test_requests_bind_to_the_sender_and_respect_market_tax_and_cancellation(self):
+        ai = self.player()
+        ai.facts.update({"food-amount": 130, "wood-amount": 129, "gold-amount": 500, "stone-amount": 130})
+        self.assertTrue(any("need-market" in e for e in self.say(ai, 3)))
+        ai.facts["building-type-count market"] = 1
+        self.assertFalse(any(e.startswith("tribute ") for e in self.say(ai, 4)))
+        ai.facts["wood-amount"] = 130
+        for n, name in enumerate(("food", "wood", "gold", "stone"), 3):
+            self.assertIn(f"tribute 3 {name} 100", self.say(ai, n))
+        self.assertEqual([e for e in self.say(ai, 38) if e.startswith("tribute ")], ["tribute 3 gold 150"])
+        self.assertIn("tribute 3 gold 375", self.say(ai, 58))
+        self.assertNotIn("tribute 3 gold 375", ai.step(129))
+        self.assertIn("tribute 4 food 100", self.say(ai, 3, sender=4, now=130))
+        self.assertIn("tribute 3 gold 375", ai.step(131))
+        self.say(ai, 59, now=161)
+        self.assertFalse(any(e.startswith("tribute ") for e in ai.step(200)))
+        self.say(ai, 58, now=201)
+        ai.facts["resigned"] = {3}
+        self.assertFalse(any(e.startswith("tribute ") for e in ai.step(240)))
+        self.assertEqual(ai.state["rim-donor"], 0)
+
+    def test_simultaneous_tributes_do_not_acknowledge_another_human_or_pay_an_opponent(self):
+        ai = self.player()
+        ai.facts.update({"taunts": {(2, 3), (3, 3), (4, 3)}, "food-amount": 400,
+                         "building-type-count market": 1})
+        for t, expected in ((100, "tribute 3 food 100"), (101, "tribute 4 food 100")):
+            self.assertEqual([e for e in ai.step(t) if e.startswith("tribute ")], [expected])
+        self.assertEqual(ai.facts["taunts"], {(2, 3)})
+        self.assertFalse(any(e.startswith("tribute ") for e in ai.step(102)))
+
+    def test_information_replies_and_army_flare_use_live_facts(self):
+        ai = self.player()
+        ai.facts.update({"current-age": 2, "stone-amount": 219, "objects": [obj((34, 34), 906)]})
+        self.assertIn('chat-to-player focus-player "RI:age=2"', self.say(ai, 42))
+        self.assertIn('chat-to-player focus-player "RI:target=P2"', self.say(ai, 43))
+        self.assertIn('chat-to-player focus-player "RI:stone=219"', self.say(ai, 44))
+        self.assertIn("up-send-flare rim-army-x", self.say(ai, 46))
+        self.assertEqual(ai.duc.point("rim-army-x"), (34, 34))
+
+    def test_wait_retreat_and_attack_control_the_host_bit_and_only_living_enemies(self):
+        ai = self.player()
+        ai.state["boolvar503"] = 8388608
+        ai.facts["objects"] = [obj((51, 54), 906)]
+        self.say(ai, 36)
+        self.assertEqual(ai.duc.orders[0][:2], (1, (20, 20)))
+        ai.step(400)
+        self.assertFalse(ai.state["boolvar79"] & 65536)
+        ai.state["boolvar503"] = 0
+        self.assertIn("attack-now", self.say(ai, 31, now=401))
+        self.assertTrue(ai.state["boolvar79"] & 65536)
+        self.assertIn("attack-now", self.say(ai, 66, now=402))
+        ai.state["339"] = 2
+        self.assertNotIn("attack-now", self.say(ai, 63, now=403))
+        self.assertEqual(ai.state["339"], 6)
+        ai.facts["resigned"] = {6}
+        self.assertNotIn("attack-now", self.say(ai, 66, now=404))
+        self.assertEqual(ai.state["rim-enemy"], 0)
+        self.assertFalse(ai.state["boolvar79"] & 65536)
+        self.say(ai, 45, now=405)
+        self.assertEqual(ai.duc.orders[0][:2], (1, (20, 20)))
+        ai.step(436)
+        self.assertEqual(ai.state["rim-hold"], 0)
+
+    def test_help_follow_and_attack_move_distinguish_ally_base_army_and_flare(self):
+        ai = self.player()
+        army = obj((21, 20), 906)
+        tc = obj((50, 40), 109, player=3, cmd=10)
+        ally = obj((70, 60), 912, player=3)
+        ai.facts["objects"] = [army, tc, ally, obj((30, 20), 904, cmd=3)]
+        self.say(ai, 48)
+        self.assertEqual(ai.duc.orders, [(19, tc["point"], [army])])
+        self.say(ai, 51, now=101)
+        self.assertEqual(ai.duc.orders, [(19, ally["point"], [army])])
+        self.say(ai, 47, now=102)
+        ai.facts["flares"] = {4: (55, 55)}
+        ai.step(103)
+        self.assertFalse(ai.duc.orders)
+        ai.facts["flares"][3] = (82, 76)
+        ai.step(104)
+        self.assertEqual(ai.duc.orders, [(19, (82, 76), [army])])
+        ai.facts["resigned"] = {3}
+        ai.step(120)
+        self.assertFalse(ai.duc.orders)
+
+    def test_flares_expire_and_walls_require_two_different_points_from_one_ally(self):
+        ai = self.player()
+        a, b = (51, 42), (54, 42)
+        ai.facts.update({"explored": {a: 15, b: 15}, "sites": {(72, a), (72, b), (84, b)}})
+        self.say(ai, 54)
+        ai.facts["flares"] = {3: a, 4: b}
+        ai.step(101)
+        ai.step(102)
+        self.assertFalse(ai.duc.sites)
+        ai.facts["flares"][3] = b
+        ai.step(103)
+        self.assertEqual(ai.duc.sites, [(72, a, b)])
+        ai.step(104)
+        self.assertFalse(ai.duc.sites)
+        self.say(ai, 52, now=105)
+        self.assertFalse(ai.duc.sites)
+        ai.facts["flares"].clear()
+        ai.step(106)
+        ai.facts["flares"][3] = b
+        self.assertTrue(any("expired-52" in e for e in ai.step(151)))
+        self.assertFalse(ai.duc.sites)
+
+    def test_marked_deletion_checks_ownership_and_last_tc_and_tree_cut_needs_onager(self):
+        tile = (50, 50)
+        for candidate, n, outcome in ((obj(tile, 84, player=3, base=84), 69, None),
+                                      (obj(tile, 109, base=109), 69, None),
+                                      (obj(tile, 84, base=84), 69, 8),
+                                      (obj((44, 50), -290, base=280), 103, None),
+                                      (obj((44, 50), -290, base=550), 103, 6)):
+            with self.subTest(command=n, unit=candidate[81]):
+                ai = self.player()
+                ai.facts.update({"objects": [candidate], "explored": {tile: 15}, "tiles": {tile: {915}}})
+                self.say(ai, n)
+                ai.facts["flares"] = {3: tile}
+                ai.step(101)
+                self.assertEqual(ai.duc.orders, [] if outcome is None else [(outcome, tile, [candidate])])
+
+    def test_production_plans_expire_and_counter_training_can_be_stopped(self):
+        ai = self.player()
+        ai.facts.update({"can-train -299": True, "can-train -297": True, "can-train -295": True,
+                         "can-train spearman-line": True, "can-research 237": True,
+                         "players-unit-type-count focus-player class-cavalry": 4})
+        events = self.say(ai, 79)
+        self.assertIn("train -299", events)
+        self.assertIn("train -297", events)
+        self.assertIn("up-research 0 g: rim-upgrade", self.say(ai, 95, now=101))
+        self.assertEqual(ai.state["rim-upgrade"], 237)
+        self.assertIn("train -295", self.say(ai, 56, now=102))
+        self.say(ai, 57, now=103)
+        self.assertIn("train -299", ai.step(110))
+        self.assertNotIn("train -299", ai.step(401))
+        self.assertEqual(ai.state["rim-plan"], 0)
+        ai.facts["can-train -257"] = True
+        self.assertIn("train -257", self.say(ai, 102, now=402))
+
+    def test_worker_and_navy_switches_gate_the_host_without_blocking_fishing_ships(self):
+        ai = self.player()
+        ai.facts.update({"can-train villager": True, "can-train -292": True})
+        self.say(ai, 32)
+        workers = fragment(6346)
+        workers.state.update({"rim-vils": ai.state["rim-vils"], "vec24_x": 42, "364": 2, "75": 100})
+        self.assertIn("up-jump-direct c: 6351", workers.step())
+        self.assertIn("train villager", self.say(ai, 33))
+        workers.state["rim-vils"] = ai.state["rim-vils"]
+        self.assertNotIn("up-jump-direct c: 6351", workers.step())
+        self.assertIn("train -292", self.say(ai, 34))
+        self.say(ai, 35)
+        self.assertNotIn("train -292", ai.step(110))
+        for site, unit, allowed in ((45, 539, False), (1189, 529, False), (45, 13, True), (101, 38, True)):
+            train = fragment(589)
+            train.state.update({"rim-navy": ai.state["rim-navy"], "varTmp2038": site, "var832": unit})
+            train.step()
+            self.assertEqual(bool(train.duc.orders), allowed)
 
 
 @unittest.skipUnless(build.ORIGINAL.is_file(), "local Immortal v0.10f required")
 class HostDecisions(unittest.TestCase):
+    def test_empty_chat_override_preserves_the_enemy_and_a_missing_target_recovers(self):
+        ai = fragment(4045, 4046, 4047, 4048, 4077)
+        ai.facts["evaluate-both-operands"] = True
+        ai.state.update({"rim-enemy": 0, "321": 2, "322": -1, "323": -1, "324": -1,
+                         "boolvar66": 8, "339": 0})
+        ai.duc.store("vec214", (26, 94))
+        ai.duc.store("vec29", (-1, -1))
+        ai.step()
+        self.assertEqual((ai.state["339"], ai.state["340"]), (2, 2))
+        self.assertEqual(ai.duc.point("vec29"), (26, 94))
+        ai.state["339"] = 6
+        ai.step()
+        self.assertEqual(ai.state["339"], 6)
+        ai.state["rim-enemy"] = 2
+        ai.step()
+        self.assertEqual(ai.state["339"], 2)
+
+    def test_scout_search_never_rolls_random_destinations_around_the_origin_or_during_recall(self):
+        ai = fragment(2408)
+        ai.state.update({"var122": 2, "var93": 6})
+        for point, recall, skip in (((0, 0), False, True), ((-1, -1), False, True),
+                                    ((26, 94), False, False), ((26, 94), True, True)):
+            ai.duc.store("vec228", point)
+            if recall:
+                ai.timers["rim-defend-timer"] = 25
+            self.assertEqual("up-jump-direct c: 2621" in ai.step(1), skip)
+        ai.state["var93"] = 5
+        self.assertNotIn("up-jump-direct c: 2621", ai.step(2))
+
+    def guard(self, *units):
+        ai = fragment(*range(9133, 9140))
+        ai.duc.store("vec22", (1300, 2900))
+        ai.state.update({"timeSec": 1847, "sn-focus-player-number": 7})
+        ai.facts.update({"objects": list(units), "explored": {(12, 15): 15}})
+        return ai
+
+    def test_visible_predator_targets_marching_archer_or_infantry_not_an_entire_formation(self):
+        for animal, unit in ((2592, 900), (126, 906)):
+            with self.subTest(animal=animal):
+                victim = obj((11, 16), unit, action=610)
+                predator = obj((12, 15), 910, base=animal, player=0, hp=25, cmd=1)
+                predator[23] = id(victim)
+                allies = [obj((14, 15), 900) for _ in range(12)]
+                busy = obj((11, 15), 906, action=600)
+                dedicated = obj((11, 15), 900)
+                dedicated[73] = 10
+                ai = self.guard(predator, busy, dedicated, victim, *allies)
+                self.assertIn("RI:P1:WILDLIFE", ai.step(1847))
+                self.assertEqual(ai.duc.orders, [(0, predator["point"], [victim, *allies[:3]])])
+                self.assertEqual(ai.state["sn-focus-player-number"], 7)
+                for troop in (victim, *allies):
+                    troop[23] = id(predator)
+                    troop[7] = 910
+                ai.step(1848)
+                self.assertFalse(ai.duc.orders)
+                march = fragment(1562)
+                march.state.update({"var103": 0, "rim-wild-victim": ai.state["rim-wild-victim"]})
+                victim[7] = -1  # The formation may hide the targeting class.
+                march.duc.lists["search-local"] = [victim, busy]
+                march.step()
+                self.assertEqual(march.duc.lists["search-local"], [busy])
+
+    def test_no_predator_orders_for_hunts_fog_other_players_or_distant_targets(self):
+        for case in ("boar", "fog", "other", "far", "no-target", "worker"):
+            victim = obj((11, 15), 900)
+            animal = obj((12, 15), 910, player=0, cmd=1, base=2592)
+            animal[23] = id(victim)
+            ai = self.guard(animal, victim)
+            if case == "boar":
+                animal[16] = 340
+            elif case == "fog":
+                ai.facts["explored"][animal["point"]] = 128
+            elif case == "other":
+                victim["player"] = 2
+            elif case == "far":
+                victim["point"] = (70, 70)
+            elif case == "no-target":
+                animal[23] = -1
+            elif case == "worker":
+                victim["cmd"] = 3
+            ai.step()
+            self.assertFalse(ai.duc.orders, case)
+
+    def test_two_predators_do_not_share_a_victim_or_an_old_search(self):
+        troops = [obj((x, 15), 906, action=610) for x in (11, 71)]
+        predators = [obj((x, 15), 910, player=0, base=2592, cmd=1) for x in (12, 72)]
+        for animal, victim in zip(predators, troops):
+            animal[23] = id(victim)
+        ai = self.guard(*predators, *troops)
+        ai.facts["explored"][(72, 15)] = 15
+        ai.step(100)
+        self.assertEqual(ai.duc.orders, [(0, (72, 15), [troops[1]]), (0, (12, 15), [troops[0]])])
+        ai.facts["objects"].remove(predators[1])
+        troops[0]["player"] = 2
+        ai.step(101)
+        self.assertFalse(ai.duc.orders)
+
+    def test_confirmed_home_hit_recalls_distant_free_troops_not_a_false_alarm(self):
+        base = player()
+        base.state.update({"sn-maximum-town-size": 999, "vec26_x": 20, "vec26_y": 18})
+        victim = obj((89, 50), 903, cmd=10)
+        base.facts.update({"objects": [victim], "current-age": 2, "soldier-count": 60,
+                           "town-under-attack": True, "enemies": {2}, "points": {"position-self": (87, 52)}})
+        base.step(2104)
+        self.assertNotIn("rim-defend-timer", base.timers)
+        victim[35] = 1
+        base.step(2106)
+        self.assertEqual(base.duc.point("rim-danger-x"), victim["point"])
+        archers = [obj((12, 18), 900, action=610) for _ in range(22)]
+        siege, busy = obj((12, 18), 913), obj((12, 18), 906, action=600)
+        reserve = obj((12, 18), 906)
+        reserve[73] = 19
+        ai = self.guard(*archers, siege, busy, reserve, obj((88, 49), 906))
+        ai.duc.store("rim-danger-x", base.duc.point("rim-danger-x"))
+        ai.timers["rim-defend-timer"] = base.timers["rim-defend-timer"]
+        ai.facts["soldier-count"] = 60
+        self.assertIn("RI:P1:RECALL", ai.step(2107))
+        self.assertEqual(ai.duc.orders, [(19, victim["point"], archers)])
+        for t in (2109, 2131):
+            ai.step(t)
+            self.assertFalse(ai.duc.orders)
+
+    def test_forest_regroup_does_not_shuffle_in_place_or_walk_into_trees(self):
+        for near, blocked, retreat, skip in ((True, False, False, True), (False, True, False, True),
+                                             (False, False, False, False), (True, False, True, False)):
+            with self.subTest(near=near, blocked=blocked, retreat=retreat):
+                ai = fragment(2409, 2498, 2615)
+                ai.state["var93"] = 5 if retreat else 7
+                ai.duc.store("vec225", (6484, 10068) if near else (6268, 9724))
+                ai.duc.store("vec231", (6590, 10170) if near else (6989, 9898))
+                ai.duc.lists["search-local"] = [obj((64, 101), "infantry-class")]
+                ai.facts.update({"map-size": 200, "map-type 12": True, "random-number": 201,
+                                 "paths": {} if blocked else {(65, 101): 2, (69, 98): 8}})
+                self.assertEqual("up-jump-direct c: 2621" in ai.step(), skip)
+
+    def test_broadcast_104_stops_gg_tribute_and_resignation_until_105(self):
+        for seat in (3, 5, 6):
+            with self.subTest(seat=seat):
+                ai = self.losing_player(seat)
+                ai.state["320"] = 700
+                ai.facts["taunt-detected any-human 104"] = True
+                self.assertIn(f'chat-to-player this-any-human "RI:P{seat}:no-resign"', ai.step(4485))
+                self.assertNotIn("taunt-detected any-human 104", ai.facts)
+                ai.state["320"] = 40
+                for t in (10142, 10149):
+                    events = ai.step(t)
+                    self.assertFalse(any(e.startswith(("chat-", "up-tribute", "resign")) for e in events))
+                    self.assertNotIn("47", ai.timers)
+                ai.state["320"] = 700
+                ai.facts["taunt-detected any-human 105"] = True
+                events = ai.step(10150)
+                self.assertIn(f'chat-to-player this-any-human "RI:P{seat}:resign-auto"', events)
+                self.assertNotIn("resign", events)
+                self.assertNotIn("47", ai.timers)
+                ai.state["320"] = 40
+                self.assertIn('chat-to-all "GG"', ai.step(10151))
+                self.assertIn("resign", ai.step(10157))
+
+    def losing_player(self, seat):
+        ai = fragment(3573, *range(9720, 9730))
+        ai.duc.store("vec21", (0, 0))
+        ai.state.update({"222": 2, "223": 4, "224": 350, "320": 40, "123": 15, "timeSec": 4485})
+        ai.facts.update({"player-number": seat, "closest-ally": 3 if seat != 3 else 5})
+        return ai
+
+    def test_104_works_on_the_deciding_pass_and_during_the_gg_countdown(self):
+        for delay in (0, 5, 6):
+            with self.subTest(delay=delay):
+                ai = self.losing_player(5)
+                if delay:
+                    self.assertIn('chat-to-all "GG"', ai.step(100))
+                    self.assertIn("47", ai.timers)
+                ai.facts["taunt-detected any-human 104"] = True
+                events = ai.step(100 + delay)
+                self.assertFalse(any(e.startswith(("chat-to-all", "up-tribute", "resign")) for e in events))
+                self.assertNotIn("47", ai.timers)
+                self.assertNotIn("resign", ai.step(120))
+
+    def test_104_wins_over_a_simultaneous_105_and_repeated_locks_are_acknowledged(self):
+        ai = self.losing_player(3)
+        ai.facts.update({"humans": {1, 2}, "allies": {1}, "enemies": {2},
+                         "taunts": {(1, 104), (2, 105)}})
+        for t in (10142, 10143):
+            events = ai.step(t)
+            self.assertIn('chat-to-player this-any-human "RI:P3:no-resign"', events)
+            self.assertFalse(any(e.startswith(("chat-to-all", "tribute ", "resign")) for e in events))
+            self.assertFalse(ai.facts["taunts"])
+            self.assertNotIn("47", ai.timers)
+            if t == 10142:
+                ai.facts["taunts"].add((2, 104))
+        ai.facts["taunts"].add((1, 105))
+        self.assertIn('chat-to-all "GG"', ai.step(10144))
+        self.assertIn("resign", ai.step(10150))
+
+    def test_position_scan_skips_empty_seats_and_a_resigned_ally_with_buildings(self):
+        scan = fragment(3947)
+        scan.state["var297"] = 2
+        scan.facts["player-valid focus"] = False
+        self.assertNotIn("up-jump-direct c: 3953", scan.step())
+        scan.state["var297"] = 8
+        self.assertIn("up-jump-direct c: 3953", scan.step())
+
+        select = fragment(3949)
+        for valid, active, ally in ((False, False, False), (True, False, True),
+                                    (True, True, False), (True, True, True)):
+            select.facts.update({"player-valid focus": valid, "player-in-game focus": active,
+                                 "stance-toward focus diplomacy_stance-ally": ally})
+            self.assertEqual("up-jump-direct c: 3952" in select.step(), not (valid and active and ally))
+
+    def test_incomplete_survey_still_has_room_for_distinct_known_positions(self):
+        ai = fragment(3954)
+        ai.state.update({"vec41_F": 3, "223": 4, "var296": 0})
+        orders = ai.step()
+        self.assertIn("up-jump-direct c: 3965", orders)
+        self.assertGreaterEqual(ai.state["var296"], ai.state["vec41_F"])
+        self.assertIn("up-reset-cost-data array13_0", orders)
+        self.assertIn("up-reset-cost-data array13_4", orders)
+        ai.state["vec41_F"] = 4
+        self.assertFalse(ai.step())
+
+    def test_only_active_players_with_positions_enter_either_march_table(self):
+        for rule, count in ((4017, "var347"), (4018, "var348")):
+            for active, point in ((False, 75616), (True, 0), (True, 75616)):
+                with self.subTest(rule=rule, active=active, point=point):
+                    ai = fragment(rule)
+                    ai.facts.update({"player-valid target": True, "player-in-game target": active,
+                                     "players-stance target diplomacy_stance-ally": rule == 4017})
+                    ai.state.update({"varTmp220": 7, "varTmp221": point, "var347": 0, "var348": 0,
+                                     "var349": 0, "var350": 0})
+                    ai.step()
+                    self.assertEqual(ai.state[count], int(active and point > 0))
+
+    def test_host_cleanup_and_clustering_leave_committed_troops_alone(self):
+        for cleanup in [(3617, 3618), (3619, 3620)]:
+            with self.subTest(rules=cleanup):
+                flags = [1, 9, 10, 11, 12, 13, 18, 19]
+                units = [obj((57, 50), 913) for _ in flags]
+                for unit, flag in zip(units, flags):
+                    unit[73] = flag
+                ai = fragment(*cleanup)
+                ai.facts["objects"] = units
+                ai.step()
+                self.assertEqual([u[73] for u in units], [1, -2, *flags[2:]])
+                cluster = fragment(1115)
+                cluster.duc.lists["search-local"] = units.copy()
+                cluster.step()
+                self.assertEqual(cluster.duc.groups[8], units[:2])
+        ai = fragment(8835)
+        ai.state["rim-courier"] = -1
+        monks = [obj((15, 34), 918, cmd=6) for _ in range(2)]
+        monks[1][73] = ai.value("rim-reserve")
+        ai.facts["objects"] = monks
+        ai.step()
+        self.assertEqual(ai.duc.lists["search-local"], monks[:1])
+
     def test_three_dropsite_roles_reserve_one_settlement_per_budget(self):
         ai = fragment(695, 753, 6401, 6765, 532, 6426)
         ai.facts["civ-selected incan"] = True
@@ -156,11 +668,151 @@ class HostDecisions(unittest.TestCase):
         ai.facts["wood-amount"] = 300
         self.assertFalse(ai.step())
         for building, dry_run, locked in ((2556, 1, 0), (109, 0, 0), (2556, 0, 1)):
-            ai = fragment(491)
+            ai = fragment(490, 491)
+            ai.facts["evaluate-both-operands"] = True
             ai.state.update({"var672": building, "var675": dry_run})
             ai.duc.store("vec2153", (33, 50))
             ai.step()
             self.assertEqual(ai.state.get("rim-issued", 0), locked)
+
+    def test_forest_retries_avoid_a_just_vacated_site_but_not_a_standing_neighbor(self):
+        for kind, map_id, vacated, avoid in ((70, 12, True, True), (82, 196, True, True),
+                                             (70, 12, False, False), (70, 9, True, False),
+                                             (584, 77, True, True), (584, 77, False, False),
+                                             (12, 12, True, False)):
+            with self.subTest(building=kind, map_id=map_id, vacated=vacated):
+                ai = fragment(491, 482)
+                site, nearby, other = (73, 119), (76, 123), (58, 103)
+                ai.state.update({"_true_": 1, "var675": 0, "var672": kind, "varTmp1870": 200,
+                                 "var676": 2147483647})
+                ai.duc.store("vec2153", site)
+                ai.duc.store("vec2156", nearby)
+                ai.facts.update({f"map-type {map_id}": True, "sites": {(kind, nearby), (kind, other)}})
+                if vacated:
+                    ai.facts["sites"].add((kind, site))
+                self.assertEqual("up-jump-direct c: 486" in ai.step(2950), avoid)
+                ai.state["var675"] = 1
+                ai.duc.store("vec2156", other)
+                self.assertNotIn("up-jump-direct c: 486", ai.step(2951))
+                ai.duc.store("vec2156", nearby)
+                self.assertNotIn("up-jump-direct c: 486", ai.step(2960))
+
+    def test_tc_checks_the_foundation_then_waits_for_the_order_or_builders(self):
+        site = (46, 39)
+        ai = fragment(474, 481, 482, 484, 485, 489, 490, 491, 492)
+        ai.state.update({"_true_": 1, "var672": 109, "var674": 0, "var675": 0, "timeSec": 1681,
+                         "rim-expand-until": 0, "rim-older-until": 0})
+        ai.duc.store("vec2152", site)
+        ai.duc.store("vec2156", site)
+        ai.facts["sites"] = {(621, site)}
+        self.assertFalse(any(e.startswith("up-jump") and not e.endswith(" 494") for e in ai.step(1681)))
+        self.assertEqual(ai.duc.sites, [(621, site, site)])
+        self.assertEqual(ai.state["var671"], 19546)
+        for completed, total, pending, wait in ((0, 0, 0, False), (0, 1, 0, True), (1, 1, 0, False),
+                                                 (1, 1, 109, True), (1, 1, 621, True)):
+            ai = fragment(6682)
+            ai.state["var1692"] = total
+            ai.facts.update({"up-can-build 0 c: town-center": True, "building-type-count town-center": completed,
+                             f"up-pending-objects c: {pending}": 1})
+            self.assertEqual("up-jump-direct c: 6744" in ai.step(), wait)
+
+    def test_tc_alternating_sites_expire_separately_and_never_block_the_first_tc(self):
+        ai = fragment(6742, 6743)
+        ai.duc.store("rim-expand-x", (0, 0))
+        ai.state["rim-expand-until"] = 0
+        for t, (x, y) in ((1681, (46, 39)), (1692, (78, 65))):
+            ai.state.update({"timeSec": t, "var1694": 500 * y + x})
+            ai.step(t)
+            self.assertEqual(ai.timers["25"], t + 10)
+        check = fragment(484)
+        check.state.update(ai.state, _true_=1, var672=621)
+        for t, site, towns, avoid in ((1693, (46, 39), 1, True), (1693, (78, 66), 1, True),
+                                      (1693, (46, 39), 0, False), (1693, (52, 39), 1, False),
+                                      (1716, (46, 39), 1, False), (1716, (78, 66), 1, True),
+                                      (1727, (78, 65), 1, False)):
+            check.state["timeSec"] = t
+            check.facts.update({"sites": {(621, site)}, "building-type-count town-center": towns})
+            for i in range(2156, 2161):
+                check.duc.store(f"vec{i}", site)
+            self.assertEqual("up-jump-direct c: 479" in check.step(t), avoid, (t, site, towns))
+
+    def test_nomad_retries_early_but_keeps_the_longer_expansion_backoff(self):
+        for towns, delay in ((0, 2), (2, 20)):
+            ai = fragment(6742, 6743)
+            ai.state.update({"var1694": -111, "timeSec": 10})
+            ai.facts["building-type-count town-center"] = towns
+            events = ai.step(10)
+            self.assertEqual(ai.timers["25"], 10 + delay)
+            self.assertIn("RI:REJECT=-111", events)
+            self.assertNotIn("rim-expand-x", ai.state)
+            fallback = fragment(6734)
+            fallback.state.update(ai.state)
+            fallback.facts["building-type-count town-center"] = towns
+            self.assertEqual("up-jump-direct c: 6738" in fallback.step(10), bool(towns))
+
+    def test_food_shortfall_can_use_surplus_gold_without_spending_the_age_up_reserve(self):
+        for age, tech in ((100, "ri-castle-age"), (200, "ri-imperial-age")):
+            ai = fragment(8060, 8061)
+            ai.facts.update({"unit-type-count villager": 50, "wood-amount": 800, "gold-amount": 1100,
+                             f"up-research-status c: {tech}": 1})
+            ai.state.update({"75": age, "var2611": 130, "varTmp3299": 99, "vec4108_F": 480, "timeSec": 1800})
+            buy = "up-buy-commodity c: food c: 100"
+            self.assertNotIn(buy, ai.step(1800))
+            ai.state["varTmp3299"] = 100
+            self.assertIn(buy, ai.step(1801))
+            self.assertNotIn(buy, ai.step(1808))
+            self.assertIn(buy, ai.step(1809))
+            ai.state["var2611"] = 177
+            self.assertNotIn(buy, ai.step(1817))
+
+    def test_wall_survey_uses_own_active_and_inactive_neighbors_before_dividing(self):
+        wall = obj((102, 95), 927, cmd=10)
+        gate = obj((103, 96), 939, cmd=10)
+        gate["inactive"] = True
+        enemy = obj((101, 96), 939, cmd=10, player=2)
+        ai = fragment(6043, 6044, 6045, 6046)
+        for objects in ([enemy], [wall, enemy], [wall, gate, enemy]):
+            ai.facts["objects"] = objects
+            self.assertEqual("up-jump-direct c: 6096" in ai.step(), len(objects) < 3)
+        probe = fragment(6056, 6060, 6062)
+        probe.duc.lists["search-local"] = ai.duc.lists["search-local"]
+        probe.duc.store("vec25", (97, 82))
+        probe.state.update({"timeSec": 10, "timeMilli": 10000})
+        probe.step(10)
+        self.assertEqual(probe.duc.point("vec2Tmp169"), (-1, -1))
+        self.assertEqual(probe.duc.lists["search-local"], [gate])
+
+    def test_wall_probes_stop_at_the_map_edge_instead_of_reading_an_invalid_tile(self):
+        class Terrain(dict):
+            def get(self, point, default):
+                if not all(0 <= n < 120 for n in point):
+                    raise AssertionError(f"Out-of-bounds query at {point}")
+                return super().get(point, default)
+
+        ai = fragment(6068, 6069)
+        ai.facts.update({"evaluate-both-operands": True, "tiles": Terrain(),
+                         "explored": {(0, 0): 15, (119, 119): 15}})
+        for name, pt in (("vec2141", (0, 0)), ("vec2142", (119, 119)), ("vec2Tmp169", (-1, -1)),
+                         ("vec2Tmp166", (120, 120))):
+            ai.duc.store(name, pt)
+        ai.step()
+        self.assertEqual(ai.duc.point("vec2141"), (-1, -1))
+        self.assertEqual(ai.duc.point("vec2142"), (120, 120))
+
+    def test_quick_wall_skips_the_edge_and_workers_and_does_not_repeat_every_pass(self):
+        ai = fragment(*range(5670, 5677))
+        ai.jump_targets[5677] = len(ai.rules)
+        ai.duc.target = obj((119, 0), 904, cmd=3)
+        ai.duc.store("vec2Tmp108", (119, 0))
+        ai.duc.store("vec2Tmp113", (118, 1))
+        ai.state.update({"_true_": 1, "varTmp1596": 20})
+        ai.facts.update({"up-object-target-data object_data-hitpoints": 2,
+                         "points": {"position-map-size": (120, 120)}, "tiles": {(119, 1): {904}},
+                         "sites": {(72, p) for p in ((120, 0), (118, 0), (119, 1), (119, -1))}})
+        for now, allowed in ((100, True), (102, False), (108, True)):
+            ai.state["varTmp1589"] = 0
+            ai.step(now)
+            self.assertEqual(ai.duc.sites, [(72, (118, 0), (118, 0))] if allowed else [])
 
     def test_placement_prefers_more_resource_types_not_more_trees_and_respects_spacing(self):
         ai = fragment(483, 485)
@@ -530,6 +1182,18 @@ class Economy(unittest.TestCase):
 
 
 class Handicap(unittest.TestCase):
+    def test_multiplayer_resolves_references_even_in_skipped_handicap_rules(self):
+        # DE checks identifiers in skipped rules against the active symbol table.
+        source = (build.HERE / "handicap.per").read_text("ascii")
+        used = {name for line in source.splitlines() if not line.lstrip().startswith("(defconst ")
+                for name in re.findall(r"\brim-[\w-]+", line.partition(";")[0])}
+        for inca in (False, True):
+            with self.subTest(inca=inca):
+                symbols, _ = extension(inca, multiplayer=True)
+                self.assertFalse(used - symbols.keys())
+        _, active = compile_rules(parse(source, {"UP-MULTIPLAYER-GAME"}))
+        self.assertFalse(active)
+
     def test_single_player_opt_in_limits_cooldown_and_immediate_stop(self):
         ai = player()
         ai.facts.update({"player-human 1": True, "cheats-enabled": True, "food-amount": 400,
@@ -567,6 +1231,26 @@ class Handicap(unittest.TestCase):
 
 
 class Relics(unittest.TestCase):
+    def test_map_wide_alarm_needs_a_clear_home_and_an_unguarded_relic_across_all_enemies(self):
+        for danger in ("none", "home", "second-army", "inactive-tower"):
+            ai = player()
+            monk = obj((21, 50), "monk", cmd=6)
+            relic = obj((49, 50), 285, player=0, cmd=8)
+            ai.state["sn-maximum-town-size"] = 999
+            ai.facts.update({"current-age": 2, "unit-type-count monk": 1, "building-type-count monastery": 1,
+                             "enemies": {2, 4}, "closest-enemy": 2, "paths": {relic["point"]: 28},
+                             "explored": {relic["point"]: 15}, "objects": [monk, relic], "soldier-count": 6,
+                             "town-under-attack": True, "up-enemy-units-in-town": 17})
+            if danger == "inactive-tower":
+                tower = obj((52, 51), 952, player=4, cmd=10)
+                tower["inactive"] = True
+                ai.facts["objects"].append(tower)
+            elif danger != "none":
+                ai.facts["objects"].append(obj((22 if danger == "home" else 50, 50), 906, player=4))
+            ai.step(1450)
+            self.assertEqual("RI:P1:RELICPICK" in ai.step(1458), danger == "none", danger)
+            self.assertEqual(ai.state["sn-focus-player-number"], 7)
+
     def test_proactive_monastery_one_free_monk_and_delivery_during_an_alert(self):
         ai = player(True)
         relic = obj((42, 67), 285, 942, player=0, cmd=8)
@@ -668,27 +1352,556 @@ class BlackForest(unittest.TestCase):
                     ai.step(t)
                 self.assertEqual({s[1] for s in ai.duc.sites}, {at(31, -3), at(31, 3)})
 
+
+class Relief(unittest.TestCase):
+    def reserve(self):
+        ai = player(role="flank")
+        ai.state.update({"vec26_x": 13, "vec26_y": 32, "sn-target-player-number": 4})
+        center = obj((40, 40), "town-center", cmd=2, hp=880, player=3)
+        center[35] = 1
+        pikes = [obj((14, 34), "infantry-class", "spearman-line", player=5, base=93, action=610)
+                 for _ in range(50)]
+        monks = [obj((15, 34), "monk", 918, player=5, cmd=6, base=125, action=610)
+                 for _ in range(14)]
+        ai.facts.update({"player-number": 5, "map-type 12": True, "map-size": 200, "current-age": 3,
+                         "enemies": {1, 4}, "allies": {2, 3, 6, 7}, "resigned": {7}, "soldier-count": 91,
+                         "points": {"position-self": (39, 105)}, "objects": [center, *pikes, *monks],
+                         "paths": {(40, 40): 31, (34, 38): 23}, "explored": {(40, 40): 15, (34, 38): 15}})
+        return ai, center, pikes, monks
+
+    def test_teal_sends_a_screen_and_only_available_monks_behind_it(self):
+        ai, center, pikes, monks = self.reserve()
+        pikes[0][5], pikes[1][73] = 600, 10
+        monks[0][5], monks[1][5], monks[2][5], monks[3][35] = 603, 604, 631, 1
+        for t in (5897, 5899):
+            ai.step(t)
+        self.assertIn("RI:P5:RELIEF", ai.step(5901))
+        self.assertEqual(ai.duc.orders, [(19, center["point"], pikes[2:14]), (1, (34, 38), monks[4:6])])
+        self.assertEqual([u[73] for u in (*pikes, *monks)].count(ai.value("rim-reserve")), 14)
+        self.assertEqual(ai.state["sn-target-player-number"], 4)
+        self.assertEqual(ai.state["sn-focus-player-number"], 7)
+        ai.step(5903)
+        self.assertFalse(ai.duc.orders)
+        pikes[2]["player"] = 1
+        ai.facts["town-under-attack"] = True
+        ai.step(5905)
+        self.assertEqual(ai.duc.orders, [(1, (39, 105), [*pikes[3:14], *monks[4:6]])])
+        self.assertTrue(all(u[73] < 10 for u in (*pikes[3:], *monks)))
+        self.assertEqual(pikes[1][73], 10)
+
+    def test_no_blind_or_unprotected_relief_and_no_monk_detour(self):
+        for case in ("safe", "fog", "resigned", "home", "small", "blocked", "no-rear", "timeout"):
+            with self.subTest(case=case):
+                ai, center, pikes, monks = self.reserve()
+                if case == "safe":
+                    center[35] = 0
+                elif case == "fog":
+                    ai.facts["explored"][center["point"]] = 128
+                elif case == "resigned":
+                    ai.facts["resigned"].add(3)
+                elif case == "home":
+                    ai.facts["town-under-attack"] = True
+                elif case == "small":
+                    ai.facts["soldier-count"] = 12
+                elif case == "blocked":
+                    ai.facts["paths"].pop(center["point"])
+                elif case == "no-rear":
+                    ai.facts["paths"].pop((34, 38))
+                for t in (5897, 5899, 5901):
+                    ai.step(t)
+                if case == "timeout":
+                    self.assertEqual(len(ai.duc.orders), 2)
+                    ai.step(5961)
+                elif case == "no-rear":
+                    self.assertEqual(ai.duc.orders, [(19, center["point"], pikes[:12])])
+                    self.assertTrue(all(u[73] < 10 for u in monks))
+                    continue
+                self.assertFalse(ai.duc.orders)
+                self.assertTrue(all(u[73] < 10 for u in (*pikes, *monks)))
+
+
+class Breach(unittest.TestCase):
+    def front(self, *units, role="solo"):
+        ai = player(role=role)
+        gate = obj((64, 50), "gate-class", player=2, cmd=10, hp=800)
+        guards = [obj((57, 50), "infantry-class") for _ in range(4)]
+        ai.facts.update({"current-age": 3, "enemies": {2}, "soldier-count": 14,
+                         "map-type 9": True, "explored": {(64, 50): 15, (57, 50): 15},
+                         "paths": {(62, 50): 5}, "objects": [gate, *guards, *units]})
+        return ai, gate, guards
+
+    def assert_attacks(self, ai, *assignments):
+        self.assertCountEqual(
+            [(action, point, id(unit)) for action, point, group in ai.duc.orders for unit in group],
+            [("action-default", target["point"], id(unit)) for target, army in assignments for unit in army],
+        )
+
+    def test_a_second_soldier_with_a_route_vetoes_the_full_assault(self):
+        ai, _, guards = self.front(obj((50, 50), "battering-ram-line"))
+        guards[1]["paths"] = {(70, 50): 16}
+        ai.step(1540)
+        self.assertFalse(ai.duc.orders)
+        self.assertFalse(ai.duc.groups)
+
+    def test_a_reachable_visible_gate_face_is_enough_when_the_second_tile_is_blocked(self):
+        ram = obj((59, 50), "battering-ram-line")
+        ai, gate, guards = self.front(ram)
+        ai.facts["paths"] = {(63, 50): 4}
+        ai.facts["explored"][(63, 50)] = 15
+        ai.step(1540)
+        self.assert_attacks(ai, (gate, [ram, *guards]))
+
     def test_siege_attacks_only_sighted_hostile_walls_with_a_screen(self):
-        for case in ("wall", "inactive", "gate", "ally", "blind", "unreachable", "unguarded", "arabia", "attacked"):
+        for case in ("wall", "inactive", "gate", "ally", "blind", "unreachable", "unguarded", "bypass", "attacked"):
             with self.subTest(case=case):
                 ai = player()
-                engines = [obj((58, 50), "battering-ram-line"), obj((59, 50), -235)]
+                engines = [obj((58, 50), "battering-ram-line"), obj((47, 50), -235, base=36, reach=12)]
                 wall = obj((64, 50), "gate-class" if case == "gate" else "wall-class",
                            player=3 if case == "ally" else 2, cmd=10)
                 wall["inactive"] = case == "inactive"
                 screen = [obj((60, 50), "infantry-class") for _ in range(2 if case == "unguarded" else 4)]
                 ai.state["sn-target-player-number"] = 3
-                ai.facts.update({"map-type 12": case != "arabia", "current-age": 2, "closest-enemy": 2,
+                ai.facts.update({"map-type 12": True, "current-age": 2, "closest-enemy": 2,
                                  "enemies": {2}, "allies": {3}, "soldier-count": 9,
                                  "explored": {} if case == "blind" else {(64, 50): 128},
                                  "paths": {} if case == "unreachable" else {(64, 50): 6},
                                  "town-under-attack": case == "attacked",
                                  "objects": [obj((51, 50), "gate-class", cmd=10), wall, *screen, *engines]})
+                if case == "bypass":
+                    ai.facts["paths"][(70, 50)] = 14
                 ai.step(1600)
-                expected = [("action-default", (64, 50), engines[::-1])] if case in ("wall", "inactive", "gate") else []
-                self.assertEqual(ai.duc.orders, expected)
+                expected = [*engines, *screen] if case in ("wall", "inactive", "gate") else []
+                self.assert_attacks(ai, (wall, expected))
                 self.assertEqual(ai.state["sn-focus-player-number"], 7)
                 self.assertEqual(ai.state["sn-target-player-number"], 3)
+
+    def test_blocked_gate_calls_building_bonus_troops_but_releases_them_when_a_gap_opens(self):
+        ram = obj((56, 50), "battering-ram-line", action=600)
+        sword = obj((61, 50), "infantry-class", -296, base=74)
+        sword[82] = 77
+        militia = obj((59, 50), "infantry-class", -296, base=74)
+        tarkan = obj((60, 50), "cavalry-class", 985)
+        ai, gate, guards = self.front(ram, sword, militia, tarkan)
+        gate["inactive"] = True
+        ai.step(1200)
+        self.assert_attacks(ai, (gate, [sword, tarkan, ram, militia, *guards]))
+        ram[23] = id(gate)
+        ai.step(1202)
+        self.assertFalse(ai.duc.orders)
+        ai.facts["paths"][(70, 50)] = 18
+        ai.step(1204)
+        self.assertEqual(ai.duc.orders, [(5, gate["point"], [ram])])
+        self.assertTrue(all(unit[73] < 10 for unit in [ram, sword, militia, tarkan, *guards]))
+
+    def test_interceptors_do_not_steal_riders_committed_to_the_wall(self):
+        ram = obj((59, 50), "battering-ram-line")
+        riders = [obj((53, 50), "cavalry-class", speed=150, pierce=4) for _ in range(2)]
+        shooter = obj((53, 62), "archery-class", player=2, speed=130, reach=12)
+        ai, gate, guards = self.front(ram, *riders, shooter)
+        ai.facts["explored"][shooter["point"]] = 15
+        ai.facts["paths"][shooter["point"]] = 12
+        ai.step(1300)
+        self.assert_attacks(ai, (gate, [ram, *guards, *riders]))
+        ai.step(1302)
+        self.assertFalse(ai.duc.orders)
+
+    def test_guarded_gate_sends_melee_to_gate_and_all_artillery_to_fort(self):
+        for defense in ("castle", 952, "town-center", 1665):
+            with self.subTest(defense=defense):
+                guns = [obj((53, 50), -235, base=36, reach=12), obj((50, 50), "trebuchet-set", reach=16),
+                        obj((62, 50), 1923, "cavalry-class", base=1923, reach=10, min_range=3),
+                        obj((52, 50), 1942, base=1942, reach=14)]
+                fort = obj((67, 50), defense, player=2, cmd=10)
+                melee = [obj((63, 50), "battering-ram-line"), obj((61, 50), "cavalry-class", 985)]
+                ai, gate, guards = self.front(*guns, *melee, fort)
+                ai.step(1400)
+                self.assert_attacks(ai, (fort, guns), (gate, [*melee, *guards]))
+
+    def test_full_army_batches_attack_once_per_unit_and_release_on_a_gap(self):
+        pikes = [obj((42, 50), "infantry-class", "spearman-line", base=93, action=610) for _ in range(151)]
+        bows = [obj((35, 52), "archery-class", base=4 if i % 2 else 7, reach=7) for i in range(41)]
+        guns = [obj((45, 50), -235, base=36, reach=12) for _ in range(3)]
+        ram = obj((56, 50), "battering-ram-line")
+        tower = obj((67, 50), 952, player=4, cmd=10)
+        defender = obj((65, 50), "cavalry-class", player=2)
+        excluded = [obj((61, 50), "villager-class", cmd=3), obj((61, 50), "monk", cmd=6),
+                    obj((61, 50), 922), obj((61, 50), "infantry-class", player=3),
+                    obj((61, 50), "cavalry-class", action=605), obj((61, 50), "infantry-class")]
+        excluded[-1]["garrisoned"] = 1
+        ai, gate, guards = self.front(*pikes, *bows, *guns, ram, tower, defender, *excluded)
+        ai.facts.update({"enemies": {2, 4}, "allies": {3}, "soldier-count": 200})
+        ai.facts["explored"][defender["point"]] = 15
+        self.assertIn("RI:GROUP=200", ai.step(7008))
+        self.assert_attacks(ai, (gate, [*guards, *pikes, ram]), (tower, guns), (defender, bows))
+        ai.step(7010)
+        self.assertFalse(ai.duc.orders)
+        ai.facts["paths"][(70, 50)] = 16
+        self.assertIn("RI:P1:SIEGEPATH", ai.step(7012))
+        self.assertTrue(all(u[73] < 10 for u in [*guards, *pikes, *bows, *guns, ram, *excluded]))
+
+    def test_shooters_and_guns_retarget_without_restarting_the_wall_attack(self):
+        gun = obj((52, 50), -235, base=36, reach=12)
+        shooters = [obj((55, 50), "archery-class", base=unit, reach=7) for unit in (4, 7)]
+        tower = obj((67, 50), 952, player=4, cmd=10)
+        enemy = obj((65, 51), "infantry-class", player=4)
+        repairer = obj((66, 52), "villager-class", player=2, cmd=3)
+        ally = obj((64, 51), "infantry-class", player=3)
+        ai, gate, guards = self.front(gun, *shooters, ally)
+        ai.facts.update({"enemies": {2, 4}, "allies": {3}})
+        ai.step(1500)
+        self.assert_attacks(ai, (gate, [gun, *shooters, *guards]))
+        ai.facts["objects"].extend([tower, enemy, repairer])
+        ai.facts["explored"].update({u["point"]: 15 for u in (tower, enemy, repairer, ally)})
+        ai.step(1502)
+        self.assert_attacks(ai, (tower, [gun]), (enemy, shooters))
+        ai.facts["resigned"] = {4}
+        ai.step(1504)
+        self.assert_attacks(ai, (gate, [gun]), (repairer, shooters))
+        ai.facts["explored"][repairer["point"]] = 128
+        ai.step(1506)
+        self.assert_attacks(ai, (gate, shooters))
+        guards[-1][49] = 1
+        ai.step(1508)
+        self.assert_attacks(ai, (gate, [guards[-1]]))
+
+    def test_second_enemy_can_guard_the_gate_without_resetting_the_search(self):
+        gun = obj((52, 50), -235, reach=12)
+        ram = obj((60, 50), "battering-ram-line")
+        tower = obj((67, 50), 952, player=4, cmd=10)
+        ai, gate, guards = self.front(gun, ram, obj((23, 50), "wall-class", player=2, cmd=10), tower)
+        ai.state["sn-target-player-number"] = 2
+        ai.facts["enemies"].add(4)
+        ai.facts["up-find-next-player enemy bf-ordered"] = -1
+        ai.facts["explored"][(23, 50)] = 15
+        for t in (1000, 1002):
+            ai.step(t)
+            self.assertFalse(ai.duc.orders)
+        ai.step(1004)
+        self.assert_attacks(ai, (tower, [gun]), (gate, [ram, *guards]))
+        self.assertEqual(ai.state["sn-target-player-number"], 2)
+        self.assertEqual(ai.state["sn-focus-player-number"], 7)
+
+    def test_wall_owner_is_not_the_strategic_target_in_a_two_vs_five_choke(self):
+        for returned in (-1, 4):
+            with self.subTest(ordered_search=returned):
+                ai = player(role="flank")
+                ai.state.update({"sn-target-player-number": 4, "vec26_x": 147, "vec26_y": 75})
+                wall = dict(obj((153.5, 63.5), "wall-class", player=1, cmd=10, hp=4200), inactive=True)
+                guards = [obj((150, 71), "cavalry-class", player=5) for _ in range(8)]
+                engines = [obj((167, 62), "armored-elephant-line", base=1744, player=5) for _ in range(3)]
+                ai.facts.update({"player-number": 5, "current-age": 3, "map-type 12": True, "map-size": 200,
+                                 "points": {"position-self": (103, 155)}, "soldier-count": 85,
+                                 "enemies": {1, 4}, "allies": {2, 3, 6, 7},
+                                 "up-find-next-player enemy bf-ordered": returned,
+                                 "objects": [obj((152, 40), "town-center", player=4, cmd=10),
+                                             wall, *guards, *engines],
+                                 "explored": {(153, 63): 15}, "paths": {(153, 63): 18}})
+                self.assertIn("RI:WALLID=-1", ai.step(2958))
+                self.assertFalse(ai.duc.orders)
+                self.assertIn("RI:P5:BREACH", ai.step(2960))
+                self.assert_attacks(ai, (wall, [*engines, *guards]))
+                self.assertEqual(ai.state["sn-target-player-number"], 4)
+                self.assertEqual(ai.state["sn-focus-player-number"], 7)
+                ai.step(2962)
+                self.assertFalse(ai.duc.orders)
+                self.assertEqual(ai.state["rim-wall-id"], id(wall))
+                ai.facts["paths"][(155, 57)] = 19
+                ai.step(2964)
+                self.assertTrue(all(engine[73] < 10 for engine in engines))
+
+    def test_map_wide_town_alarm_does_not_block_a_sortie_but_a_real_home_threat_does(self):
+        for danger in ("army", "tower", "hit"):
+            with self.subTest(danger=danger):
+                ram = obj((58, 50), "battering-ram-line")
+                ai, gate, guards = self.front(ram, obj((36, 50), "wall-class", player=2, cmd=10))
+                ai.state.update({"sn-maximum-town-size": 999, "sn-disable-defend-groups": 0,
+                                 "vec26_x": 57, "vec26_y": 50})
+                ai.facts.update({"enemy-buildings-in-town": True, "up-enemy-units-in-town": 80,
+                                 "town-under-attack": True})
+                ai.facts["enemies"].add(4)
+                ai.step(1500)
+                self.assert_attacks(ai, (gate, [ram, *guards]))
+                self.assertEqual(ai.state["sn-maximum-town-size"], 999)
+                self.assertEqual(ai.state["sn-disable-defend-groups"], 0)
+                if danger == "hit":
+                    tc = obj((20, 50), "town-center", 903, cmd=2)
+                    tc[35] = 1
+                    ai.facts["objects"].append(tc)
+                elif danger == "tower":
+                    ai.facts["objects"].append(obj((34, 50), 952, player=4, cmd=10))
+                else:
+                    ai.facts["objects"].append(obj((22, 50), "cavalry-class", player=4))
+                self.assertIn("RI:CAUSE=2", ai.step(1502))
+                self.assertEqual(ai.duc.orders, [(1, (20, 50), [*guards, ram])])
+                self.assertEqual(ai.state["sn-focus-player-number"], 7)
+
+    def test_front_wall_is_not_truncated_by_the_first_forty_distant_sections(self):
+        ram = obj((58, 50), "battering-ram-line")
+        ai, gate, guards = self.front(ram)
+        ai.state.update({"vec26_x": 56, "vec26_y": 50})
+        gate["types"] = ("wall-class",)
+        gate["inactive"] = True
+        ai.facts["objects"][:0] = [dict(obj((9, y), "wall-class", player=2, cmd=10), inactive=True)
+                                   for y in range(40)]
+        ai.step(1300)
+        self.assert_attacks(ai, (gate, [ram, *guards]))
+
+    def test_burmese_arambai_can_screen_a_ram_but_petards_are_not_guards(self):
+        for count in (2, 10):
+            with self.subTest(arambai=count):
+                ai = player(role="flank")
+                ai.state.update({"vec26_x": 76, "vec26_y": 162, "sn-target-player-number": 1})
+                wall = obj((87.5, 174.5), "wall-class", 927, player=1, cmd=10, hp=2340)
+                ram = obj((61.3, 166), "battering-ram-line", player=6, base=1258)
+                riders = [obj((77, 163), 923, player=6, base=1126, reach=5) for _ in range(count)]
+                petards = [obj((79, 166), 935, player=6, base=440) for _ in range(2)]
+                ai.facts.update({"player-number": 6, "map-type 12": True, "map-size": 200,
+                                 "points": {"position-self": (58, 178)}, "current-age": 2,
+                                 "soldier-count": count + 3, "enemies": {1, 4}, "allies": {2, 3, 5, 7},
+                                 "objects": [wall, ram, *riders, *petards], "explored": {(87, 174): 15},
+                                 "paths": {(87, 174): 32}})
+                ai.step(1494)
+                expected = [ram, *riders, *petards] if count >= 3 else []
+                self.assert_attacks(ai, (wall, expected))
+
+    def test_inner_stone_wall_resolves_to_the_near_face_and_stays_locked(self):
+        ai = player()
+        ai.state.update({"vec26_x": 104, "vec26_y": 57})
+        outer = obj((116.5, 45.5), "wall-class", 927, player=2, cmd=10, hp=2324)
+        inner = obj((117.5, 45.5), "wall-class", 927, player=2, cmd=10, hp=2340)
+        ram = obj((101, 43), "battering-ram-line")
+        guards = [obj((111, 45), "cavalry-class") for _ in range(4)]
+        ai.step()
+        ai.state["rim-round"] = 1
+        ai.facts.update({"current-age": 2, "map-size": 200, "soldier-count": 5,
+                         "enemies": {2}, "objects": [inner, outer, ram, *guards],
+                         "explored": {(117, 45): 15, (116, 45): 15, (115, 45): 15},
+                         "tiles": {(116, 45): {"wall-class"}, (117, 45): {"wall-class"}},
+                         "paths": {(116, 45): 14, (117, 45): 14}})
+        self.assertIn(f"RI:WALLID={id(outer)}", ai.step(1620))
+        self.assert_attacks(ai, (outer, [ram, *guards]))
+        ai.state.update({"vec26_x": 128, "vec26_y": 43})
+        ai.step(1622)
+        self.assertEqual(ai.state["rim-wall-id"], id(outer))
+        self.assertFalse(ai.duc.orders)
+
+    def test_blocked_contact_tile_rejects_melee_but_not_an_in_range_gun(self):
+        for obstacle in ("wall-class", 915):
+            with self.subTest(obstacle=obstacle):
+                ram = obj((60, 50), "battering-ram-line")
+                gun = obj((54, 50), -235, reach=12)
+                ai, wall, _ = self.front(ram, gun)
+                wall["types"] = ("wall-class", 927)
+                ai.facts["explored"][(63, 50)] = 15
+                ai.facts["tiles"] = {(63, 50): {obstacle}}
+                ai.step(1400)
+                self.assertEqual(ai.duc.orders[0], ("action-default", wall["point"], [gun]))
+                self.assertLess(ram[73], 10)
+
+    def test_three_nearby_rams_do_not_crowd_out_a_ready_trebuchet(self):
+        for distance in (2, 14, 30):
+            with self.subTest(distance=distance):
+                rams = [obj((64 - n, 50), "battering-ram-line") for n in (1, 3, 6)]
+                treb = obj((64 - distance, 50), "trebuchet-set", 951, reach=16, min_range=4)
+                ai, gate, guards = self.front(*rams, treb)
+                ai.step(2900)
+                expected = [*rams, *guards] if distance == 2 else [*rams, *guards, treb]
+                self.assert_attacks(ai, (gate, expected))
+
+    def test_each_gun_needs_its_own_firing_window_across_a_blocked_approach(self):
+        cannons = [obj((64 - n, 50), -235, reach=12, min_range=5) for n in (1, 2, 3, 13)]
+        treb = obj((50, 50), "trebuchet-set", 954, reach=16, min_range=4, speed=0)
+        ai, gate, _ = self.front(*cannons, treb)
+        ai.facts["paths"] = {}
+        ai.step(2900)
+        self.assertEqual(ai.duc.orders[0], ("action-default", gate["point"], [treb]))
+        self.assertTrue(all(unit[73] < 10 for unit in cannons))
+
+    def test_distant_rams_keep_marching_until_the_battery_has_a_local_route_through(self):
+        rams = [obj((12, 50), "battering-ram-line") for _ in range(2)]
+        ai, wall, _ = self.front(*rams)
+        self.assertIn("RI:P1:BREACH", ai.step(5300))
+        for ram in rams:
+            ram[23] = id(wall)
+        ai.facts["paths"][(70, 50)] = 14
+        ai.step(5302)
+        self.assertFalse(ai.duc.orders)
+        for ram in rams:
+            ram["point"] = (55, 50)
+        ai.facts["paths"][(70, 50)] = 97
+        ai.step(5332)
+        self.assertFalse(ai.duc.orders)
+        ai.facts["paths"][(70, 50)] = 17
+        self.assertIn("RI:P1:SIEGEPATH", ai.step(5334))
+        self.assertEqual(ai.duc.orders, [(5, wall["point"], rams)])
+
+    def test_an_open_route_quiets_only_the_same_choke_not_a_fallen_walls_next_layer(self):
+        for x, opened in ((64, True), (66, True), (74, True), (66, False)):
+            with self.subTest(next_wall=x, opened=opened):
+                rams = [obj((48, 50), "battering-ram-line") for _ in range(3)]
+                ai, wall, _ = self.front(*rams, role="duo")
+                self.assertIn("RI:P1:BREACH", ai.step(4032))
+                for ram in rams:
+                    ram[23] = id(wall)
+                if opened:
+                    ai.facts["paths"][(70, 50)] = 14
+                else:
+                    ai.facts["objects"].remove(wall)
+                events = ai.step(4034)
+                self.assertEqual("RI:P1:SIEGEPATH" in events, opened)
+                self.assertTrue(all(ram[73] < 10 for ram in rams))
+                if opened:
+                    ai.facts["objects"].remove(wall)
+                ai.facts["objects"].append(obj((x, 50), "wall-class", 927, player=2, cmd=10))
+                ai.facts["paths"] = {(x - 2, 50): 12}
+                ai.facts["explored"][(x, 50)] = 15
+                if not opened or x == 74:
+                    self.assertIn("RI:P1:BREACH", ai.step(4036))
+                    continue
+                for now in (4036, 4046, 4068):
+                    ai.step(now)
+                    self.assertFalse(ai.duc.orders)
+                self.assertIn("RI:P1:BREACH", ai.step(4070))
+
+    def test_the_wall_assault_replaces_previous_march_orders_only_once(self):
+        ram = obj((54, 50), "battering-ram-line")
+        ai, gate, guards = self.front(ram)
+        for unit in guards[:3]:
+            unit[5] = 610
+            unit[50], unit[51] = 156, 164
+        guards[3][5] = 600
+        ai.step(1648)
+        self.assert_attacks(ai, (gate, [ram, *guards]))
+        ai.step(1650)
+        self.assertFalse(ai.duc.orders)
+
+    def test_a_known_second_wall_is_not_a_walkable_exit(self):
+        for seen, bypass in ((True, False), (True, True), (False, False)):
+            with self.subTest(seen=seen, bypass=bypass):
+                ram = obj((58, 50), "battering-ram-line")
+                ai, gate, guards = self.front(ram)
+                ai.facts["paths"][(70, 50)] = 11
+                ai.facts["tiles"] = {(70, 50): {"wall-class"}}
+                if seen:
+                    ai.facts["explored"][(70, 50)] = 15
+                if bypass:
+                    ai.facts["paths"][(74, 50)] = 20
+                ai.step(1250)
+                expected = [ram, *guards] if seen and not bypass else []
+                self.assert_attacks(ai, (gate, expected))
+
+    def test_skip_resigned_owner_and_stop_after_all_enemies_leave(self):
+        ram = obj((58, 50), "battering-ram-line")
+        ai, _, _ = self.front(ram)
+        ai.facts.update({"enemies": {2, 8}, "resigned": {2}, "allies": {3, 5}})
+        ai.state["sn-target-player-number"] = 2
+        ai.step(1450)
+        self.assertFalse(ai.duc.orders)
+        self.assertEqual(ai.state["rim-watch"], 8)
+        ai.facts["resigned"].add(8)
+        ai.step(1452)
+        self.assertFalse(ai.duc.orders)
+        self.assertEqual(ai.state["sn-focus-player-number"], 7)
+
+    def test_home_alarm_packs_a_deployed_trebuchet_before_moving_it(self):
+        treb = obj((50, 50), "trebuchet-set", 954, reach=16, speed=0)
+        ai, _, guards = self.front(treb)
+        ai.step(1400)
+        ai.facts["town-under-attack"] = True
+        self.assertIn("RI:CAUSE=2", ai.step(1402))
+        self.assertEqual(ai.duc.orders, [(16, (20, 50), [treb]), (1, (20, 50), guards)])
+        treb["types"], treb[13] = ("trebuchet-set", 951), 80
+        ai.step(1408)
+        self.assertEqual(ai.duc.orders, [(1, (20, 50), [treb])])
+
+    def test_an_existing_ram_does_not_suppress_a_missing_battery_at_a_castle(self):
+        for line, order in (("-235", "rim-guns"), ("trebuchet", "trebuchet"),
+                            ("1942", "rim-traction"), ("1923", "rim-mounted-treb")):
+            with self.subTest(line=line):
+                ram = obj((62, 50), "battering-ram-line")
+                rider = obj((57, 50), "cavalry-class", 985)
+                ai, gate, guards = self.front(obj((66, 50), "castle", player=2, cmd=10), ram, rider)
+                ai.facts.update({"unit-type-count-total battering-ram-line": 1, f"can-train {line}": True})
+                self.assertIn(f"train {order}", ai.step(1600))
+                self.assert_attacks(ai, (gate, [*guards, rider, ram]))
+                self.assertNotIn(f"train {order}", ai.step(1602))
+
+    def test_melee_does_not_wait_for_a_queued_trebuchet_or_a_second_ram(self):
+        for count in (0, 1, 2):
+            with self.subTest(rams=count):
+                rams = [obj((56, 50), "battering-ram-line") for _ in range(count)]
+                ai, gate, guards = self.front(*rams, obj((67, 50), "castle", player=2, cmd=10))
+                ai.facts["unit-type-count-total trebuchet-set"] = 1
+                ai.step(1600)
+                self.assert_attacks(ai, (gate, [*rams, *guards]))
+
+    def test_stalled_attack_recalls_only_survivors_then_waits_for_a_stronger_front(self):
+        ram = obj((46, 50), "battering-ram-line")
+        ai, gate, guards = self.front(ram)
+        ai.step(1200)
+        ram["point"] = (61, 50)
+        ai.step(1230)
+        gate["object-data-hitpoints"] -= 150
+        ai.step(1260)
+        self.assertFalse(ai.duc.orders)
+        guards[0]["player"] = 2
+        ai.facts["objects"].append(obj((20, 50), "infantry-class"))
+        self.assertIn("RI:CAUSE=3", ai.step(1296))
+        self.assertEqual(ai.duc.orders, [(1, (20, 50), [*guards[1:], ram])])
+        ai.step(1306)
+        self.assertFalse(ai.duc.orders)
+        ai.step(1342)
+        self.assertFalse(ai.duc.orders)
+        ai.facts["objects"].extend(obj((58, 50), "infantry-class") for _ in range(2))
+        self.assertIn("RI:P1:BREACH", ai.step(1344))
+
+    def test_long_approach_allows_one_extension_only_for_a_productive_attack(self):
+        for damage in (0, 1900):
+            with self.subTest(damage=damage):
+                ram = obj((20, 50), "battering-ram-line")
+                ai, gate, guards = self.front(ram)
+                gate["object-data-hitpoints"] = 3900
+                ai.step(2195)
+                for elapsed, x in ((30, 28), (60, 36), (90, 44), (120, 52), (150, 63)):
+                    ram["point"] = (x, 50)
+                    ai.step(2195 + elapsed)
+                    self.assertFalse(ai.duc.orders)
+                gate["object-data-hitpoints"] -= damage
+                events = ai.step(2361)
+                if not damage:
+                    self.assertIn("RI:CAUSE=3", events)
+                    continue
+                self.assertIn("RI:P1:SIEGEEXTEND", events)
+                self.assertFalse(ai.duc.orders)
+                for elapsed in (30, 60, 90):
+                    gate["object-data-hitpoints"] -= 300
+                    events = ai.step(2361 + elapsed)
+                self.assertIn("RI:CAUSE=3", events)
+                self.assertEqual(ai.duc.orders, [(1, (20, 50), [*guards, ram])])
+
+    def test_only_a_sustained_siege_calls_an_ally_and_lost_cover_recalls_both(self):
+        leader, gate, guards = self.front(obj((54, 50), -235, reach=12), role="duo")
+        team = [obj((37, 50), "cavalry-class", player=3) for _ in range(4)]
+        leader.facts.update({"allies": {3}, "paths": {(62, 50): 5, (57, 50): 20}})
+        leader.facts["objects"].extend(team)
+        ally = player(role="duo")
+        ally.facts.update(leader.facts | {"player-number": 3, "allies": {1},
+                                          "allied-goals": {1: leader.state}})
+        for now in (1200, 1216):
+            self.assertNotIn("up-send-flare rim-wall-x", leader.step(now))
+            self.assertNotIn("RI:P3:SIEGEJOIN", ally.step(now))
+            self.assertFalse(ally.duc.orders)
+        self.assertIn("up-send-flare rim-wall-x", leader.step(1218))
+        self.assertIn("RI:P3:SIEGEJOIN", ally.step(1218))
+        self.assert_attacks(ally, (gate, team))
+        self.assertNotIn("up-send-flare rim-wall-x", leader.step(1220))
+        for guard in guards[:3]:
+            guard["point"] = (20, 50)
+        leader.facts["soldier-count"] = 60
+        self.assertIn("RI:CAUSE=4", leader.step(1222))
+        self.assertIn("RI:CAUSE=5", ally.step(1222))
+        self.assertEqual(ally.duc.orders, [(1, (20, 50), team)])
+        self.assertEqual(ally.state["sn-focus-player-number"], 7)
 
     def test_missing_siege_uses_an_available_line_then_stops(self):
         ai = player()
@@ -715,3 +1928,299 @@ class BlackForest(unittest.TestCase):
         self.assertFalse(ai.duc.orders)
         ai.step(1808)
         self.assertEqual(ai.duc.orders, [("action-default", (64, 50), [gun])])
+
+
+class Raids(unittest.TestCase):
+    def battle(self):
+        if build.ORIGINAL.is_file():
+            ai = fragment(*range(build.RAID_ENTRY, build.RAID_END))
+        else:
+            constants = dict(extension(False)[0], **{
+                "class-villager": 904, "class-cavalry": 912, "class-scout": 947, "class-infantry": 906,
+                "class-cavalry-raider": 957, "class-tower": 952, "castle": 82, "town-center": 109,
+                "position-curr-object": 12, "action-move": 1, "action-default": 0,
+            })
+            ai = Snapshot(script=(constants, compile_rules(parse(build.RAID.read_text("ascii")))[1]))
+        ai.jump_targets[9133] = len(ai.rules)
+        ai.state.update({"rim-raid-state": 0, "rim-line-foe": 0, "rim-alert": 0, "rim-quarry": -1,
+                         "rim-move": 0, "rim-hold": 0, "339": 2, "sn-focus-player-number": 7,
+                         "sn-maximum-town-size": 20, "timeSec": 1000})
+        for key, pt in (("vec25", (20, 50)), ("vec26", (60, 50)), ("vec22", (1300, 2900)),
+                        ("rim-line-x", (-1, -1))):
+            ai.duc.store(key, pt)
+        front = [obj((60, 50), 906, action=600, speed=125) for _ in range(14)]
+        enemy = [obj((66, 50), 906, player=2, action=600) for _ in range(4)]
+        squad = [obj((60, 58), 912, speed=140 + i, hp=70) for i in range(5)]
+        worker = obj((60, 86), 904, player=2, cmd=3)
+        ai.facts.update({"current-age": 2, "soldier-count": 36, "enemies": {2, 4}, "allies": {3},
+                         "objects": [*front, *enemy, *squad, worker], "points": {"position-self": (20, 50)},
+                         "explored": {(66, 50): 15, (60, 72): 128, worker["point"]: 15},
+                         "paths": {worker["point"]: 30}, "evaluate-both-operands": True})
+        return ai, squad, worker
+
+    def stall(self, ai, start=1000):
+        for now in range(start, start + 50, 2):
+            ai.state["timeSec"] = now
+            ai.step(now)
+            self.assertFalse(ai.duc.orders)
+        ai.state["timeSec"] = start + 50
+        return ai.step(start + 50)
+
+    def test_only_fast_free_units_leave_a_stalled_open_field_battle(self):
+        ai, squad, target = self.battle()
+        for attr, val in ((5, 605), (5, 600), (5, 601), (23, 765), (73, 10), (73, 19),
+                          ("garrisoned", 1), (35, 1), (13, 110)):
+            unavailable = obj((60, 58), 912, speed=190)
+            unavailable[attr] = val
+            ai.facts["objects"].append(unavailable)
+        ai.facts["objects"].append(obj((60, 58), 912, speed=190, reach=5))
+        squad[-1]["paths"] = {}
+        self.assertIn("RI:P1:RAID", self.stall(ai))
+        self.assertEqual(ai.duc.orders, [(0, target["point"], squad[-2::-1])])
+        self.assertEqual([x[73] for x in squad], [18, 18, 18, 18, 0])
+        self.assertEqual(ai.state["sn-focus-player-number"], 7)
+        ai.step(1052)
+        self.assertFalse(ai.duc.orders)
+        squad[0][49] = 1
+        ai.step(1054)
+        self.assertEqual(ai.duc.orders, [(0, target["point"], [squad[0]])])
+
+    def test_rotate_past_another_players_inactive_tower_to_a_different_worker(self):
+        ai, squad, worker = self.battle()
+        nearer = obj((34, 64), 904, player=2, cmd=3)
+        tower = obj((32, 65), 952, player=4, cmd=10)
+        tower["inactive"] = True
+        ai.facts["objects"].extend((nearer, tower))
+        ai.facts["paths"][nearer["point"]] = 27
+        ai.facts["explored"].update({nearer["point"]: 15, (47, 61): 128})
+        self.stall(ai)
+        self.assertFalse(ai.duc.orders)
+        ai.step(1051)
+        self.assertFalse(ai.duc.orders)
+        self.assertIn("RI:P1:RAID", ai.step(1052))
+        self.assertEqual(ai.duc.orders, [(0, worker["point"], squad[:0:-1])])
+        self.assertEqual(ai.state["sn-focus-player-number"], 7)
+
+    def test_moving_front_or_broken_contact_resets_the_wait(self):
+        for gap in (False, True):
+            ai, _, _ = self.battle()
+            for t in range(1000, 1048, 2):
+                ai.step(t)
+            if gap:
+                ai.step(1060)
+            else:
+                ai.duc.store("vec26", (69, 50))
+                ai.step(1048)
+            ai.step(1062 if gap else 1050)
+            self.assertFalse(ai.duc.orders)
+            self.assertEqual(ai.state["rim-raid-state"], 0)
+
+    def test_no_raid_into_fog_guards_or_a_blocked_route_or_from_a_busy_base(self):
+        for case in ("fresh", "fog", "spear", "other-tower", "tc", "midpoint", "blocked", "detour", "too-few",
+                     "charge", "disengaging", "held", "alert", "home-guard", "small", "resigned", "garrisoned"):
+            with self.subTest(case=case):
+                ai, team, target = self.battle()
+                if case == "fresh":
+                    for unit in ai.facts["objects"]:
+                        unit[5] = 610
+                elif case == "fog":
+                    ai.facts["explored"][target["point"]] = 128
+                elif case in ("spear", "other-tower", "tc", "midpoint"):
+                    guard = {"spear": obj((60, 83), 906, player=2), "other-tower": obj((54, 90), 952, player=4, cmd=10),
+                             "tc": obj((62, 93), 109, player=2, cmd=2), "midpoint": obj((61, 72), 912, player=4)}
+                    ai.facts["objects"].append(guard[case])
+                elif case in ("blocked", "detour"):
+                    ai.facts["paths"][target["point"]] = 65535 if case == "blocked" else 51
+                elif case == "too-few":
+                    for unit in team[2:]:
+                        unit["paths"] = {}
+                elif case == "charge":
+                    ai.state["rim-quarry"] = 3432
+                elif case == "disengaging":
+                    ai.timers["rim-rest-timer"] = 1058
+                elif case == "held":
+                    ai.state["rim-hold"] = 65536
+                elif case == "alert":
+                    ai.timers["rim-defend-timer"] = 1070
+                elif case == "home-guard":
+                    ai.duc.store("vec25", (60, 74))
+                elif case == "small":
+                    ai.facts["soldier-count"] = 12
+                elif case == "resigned":
+                    ai.facts["resigned"] = {2}
+                elif case == "garrisoned":
+                    target["garrisoned"] = 1
+                self.stall(ai)
+                self.assertFalse(ai.duc.orders)
+                self.assertTrue(all(u[73] == 0 for u in team))
+                self.assertEqual(ai.state["sn-focus-player-number"], 7)
+
+    def test_recheck_worker_and_return_only_owned_survivors_then_release_group(self):
+        for cause in ("home", "town", "guard", "vanished", "leash", "timeout", "fog", "under-fire",
+                      "retreat", "changed-foe", "blocked"):
+            with self.subTest(cause=cause):
+                ai, squad, target = self.battle()
+                self.stall(ai)
+                squad[-1]["player"] = 4
+                if cause == "home":
+                    ai.state["rim-alert"] = 1
+                elif cause == "town":
+                    ai.facts["town-under-attack"] = True
+                elif cause == "changed-foe":
+                    ai.state["339"] = 4
+                elif cause == "blocked":
+                    ai.facts["paths"].clear()
+                elif cause == "guard":
+                    ai.facts["objects"].append(obj((61, 87), 906, player=4))
+                elif cause == "vanished":
+                    ai.facts["objects"].remove(target)
+                elif cause == "leash":
+                    target["point"] = (60, 93)
+                    ai.facts["explored"][target["point"]] = 15
+                elif cause == "fog":
+                    ai.facts["explored"][target["point"]] = 128
+                elif cause == "under-fire":
+                    squad[1][35] = 1
+                elif cause == "retreat":
+                    ai.state["rim-hold"] = 65536
+                now = 1088 if cause == "timeout" else 1052
+                self.assertIn("RI:P1:RAIDBACK", ai.step(now))
+                point = (20, 50) if cause in ("home", "town", "retreat") else (60, 58)
+                self.assertEqual(ai.duc.orders, [(1, point, squad[-2:0:-1])])
+                self.assertEqual(ai.state["rim-raid-state"], 2)
+                ai.step(now + 8)
+                self.assertEqual(ai.state["rim-raid-state"], 0)
+                self.assertNotIn(18, ai.duc.groups)
+                self.assertEqual([u[73] for u in squad], [0, -2, -2, -2, 18])
+                self.assertFalse(ai.duc.orders)
+                self.assertEqual(ai.state["sn-focus-player-number"], 7)
+
+
+class Charge(unittest.TestCase):
+    def contact(self):
+        ai = player()
+        target = obj((65, 50), "cavalry-archer-class", reach=12, speed=145, player=2)
+        pair = [obj((53, 50), "cavalry-class", speed=150, pierce=4),
+                obj((52, 50), "infantry-class", speed=130, pierce=6)]
+        ai.facts.update({"current-age": 3, "soldier-count": 10, "enemies": {2}, "allies": {3},
+                         "explored": {target["point"]: 15}, "paths": {target["point"]: 12},
+                         "objects": [target, *pair]})
+        return ai, target, pair
+
+    def test_interceptors_do_not_take_the_raid_group_on_attack_or_return(self):
+        for state in (1, 2):
+            ai, _, _ = self.contact()
+            riders = [obj((67, 60), "cavalry-class", speed=150) for _ in range(3)]
+            ai.facts["objects"].extend(riders)
+            ai.duc.groups[18] = riders
+            ai.state["rim-raid-state"] = state
+            ai.step(1200)
+            self.assertFalse(ai.duc.orders)
+            self.assertEqual(ai.duc.groups[18], riders)
+
+    def test_do_not_feed_six_riders_into_a_mass_or_another_enemys_screen(self):
+        for shooters, guards, attack in ((1, 0, True), (27, 0, False), (1, 5, True), (1, 6, False)):
+            with self.subTest(shooters=shooters, guards=guards):
+                ai, target, pair = self.contact()
+                ai.state["sn-target-player-number"] = 2
+                ai.facts["enemies"].add(4)
+                ai.facts["objects"].extend(obj((53, 50), "cavalry-class", speed=150, pierce=5)
+                                           for _ in range(4))
+                ai.facts["objects"].extend(obj((68, 51), "cavalry-class", player=2, reach=12, speed=130)
+                                           for _ in range(shooters - 1))
+                ai.facts["objects"].extend(obj((63, 50), "infantry-class", player=4) for _ in range(guards))
+                ai.facts["objects"].extend(obj((61, 50), "infantry-class", player=3) for _ in range(8))
+                events = ai.step(3126)
+                self.assertEqual("RI:P1:CHARGE" in events, attack)
+                if attack:
+                    self.assertEqual(len(ai.duc.orders[0][2]), 6)
+                    self.assertEqual(ai.duc.orders[0][1], target["point"])
+                else:
+                    self.assertFalse(ai.duc.orders)
+                    self.assertTrue(all(u[73] < 10 for u in pair))
+                    self.assertIn("RI:P1:CHARGEHOLD", events)
+                    self.assertNotIn("RI:P1:CHARGEHOLD", ai.step(3130))
+
+    def test_reinforcements_end_a_charge_and_use_a_visible_reachable_fallback(self):
+        for case in ("clear", "fog", "blocked"):
+            with self.subTest(case=case):
+                ai, target, pair = self.contact()
+                ai.state.update({"vec26_x": 40, "vec26_y": 50})
+                pair[0]["point"] = (63, 50)
+                pair[1]["point"] = (62, 50)
+                ai.facts["paths"][target["point"]] = 2
+                ai.facts["explored"][(50, 50)] = 128 if case == "fog" else 15
+                if case != "blocked":
+                    ai.facts["paths"][(50, 50)] = 13
+                self.assertIn("RI:P1:CHARGE", ai.step(3200))
+                ai.facts["objects"].extend(obj((64, 50), "infantry-class", player=2) for _ in range(4))
+                self.assertIn("RI:P1:CHARGEBACK", ai.step(3202))
+                expected = (50, 50) if case == "clear" else (63, 50)
+                self.assertEqual(ai.duc.orders, [(1, expected, pair)])
+                ai.step(3204)
+                self.assertFalse(ai.duc.orders)
+
+    def test_fast_armored_melee_commit_to_the_mobile_unit_not_its_last_tile(self):
+        ai, target, pair = self.contact()
+        ai.facts["objects"].extend([
+            obj((59, 50), "cavalry-class", speed=180, pierce=1),
+            obj((58, 50), "infantry-class", speed=80, pierce=9),
+            obj((54, 50), "cavalry-class", speed=155, pierce=5, reach=5),
+            obj((56, 50), "cavalry-class", speed=155, pierce=5, hp=12),
+            obj((56, 50), 947, speed=155, pierce=5, action=605),
+            obj((57, 50), "cavalry-class", player=3, speed=155, pierce=5)])
+        self.assertIn("RI:P1:CHARGE", ai.step(1300))
+        self.assertEqual(ai.duc.orders, [("action-default", target["point"], pair)])
+        target["point"] = (67, 50)
+        ai.facts["explored"][target["point"]] = 15
+        ai.facts["paths"][target["point"]] = 14
+        ai.step(1302)
+        self.assertFalse(ai.duc.orders)
+        pair[1][49] = 1
+        ai.step(1304)
+        self.assertEqual(ai.duc.orders, [("action-default", target["point"], [pair[1]])])
+        self.assertEqual(ai.state["sn-focus-player-number"], 7)
+
+    def test_decline_unsuitable_targets_and_routes(self):
+        for case in ("slow-static", "short", "ally", "ship", "fog", "wall", "detour", "pikes", "alone"):
+            with self.subTest(case=case):
+                ai, target, pair = self.contact()
+                if case == "slow-static":
+                    target[13] = 0
+                elif case == "short":
+                    target["object-data-range"] = 7
+                elif case == "ally":
+                    target["player"] = 3
+                elif case == "ship":
+                    target["types"] = (922,)
+                elif case == "fog":
+                    ai.facts["explored"][target["point"]] = 128
+                elif case in ("wall", "detour"):
+                    ai.facts["paths"][target["point"]] = 65535 if case == "wall" else 35
+                elif case == "pikes":
+                    ai.facts["objects"].extend(obj((64, 50), "spearman-line", player=2) for _ in range(3))
+                elif case == "alone":
+                    pair[0]["garrisoned"] = 1
+                ai.step(1300)
+                self.assertFalse(ai.duc.orders)
+
+    def test_break_off_on_lost_sight_fortification_leash_or_timeout(self):
+        for case in ("fog", "castle", "bait", "timeout"):
+            with self.subTest(case=case):
+                ai, target, pair = self.contact()
+                ai.step(1300)
+                if case == "castle":
+                    ai.facts["enemies"].add(4)
+                    ai.facts["up-find-next-player enemy bf-ordered"] = -1
+                    ai.facts["objects"].append(obj((70, 50), "castle", player=4, cmd=10))
+                elif case == "fog":
+                    ai.facts["explored"][target["point"]] = 128
+                elif case == "bait":
+                    target["point"] = (78, 50)
+                    ai.facts["explored"][target["point"]] = 15
+                    ai.facts["paths"][target["point"]] = 7
+                    for unit in pair:
+                        unit["point"] = (71, 50)
+                self.assertIn("RI:P1:CHARGEBACK", ai.step(1318 if case == "timeout" else 1302))
+                self.assertEqual(ai.duc.orders, [(1, (53, 50), pair)])
+                self.assertTrue(all(unit[73] < 10 for unit in pair))

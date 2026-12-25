@@ -1,177 +1,1055 @@
-; Target a sighted enemy gate or wall with siege, not the entire army.
-; Immortal's global automatic wall-targeting switch stays off.
+; One opponent per pulse. An active siege and a charge each keep their
+; own target, even if another player becomes Immortal's strategic focus.
 (defconst rim-breach 718)
 (defconst rim-focus 719)
 (defconst rim-foe 720)
 (defconst rim-wall-x 721)
 (defconst rim-wall-y 722)
 (defconst rim-wall-id 723)
-(defconst rim-wall-slot 724)
+(defconst rim-slot 724)
 (defconst rim-distance 725)
-(defconst rim-breach-timer 87)
 (defconst rim-siege-timer 88)
 (defconst rim-guns -235)
 (defconst rim-traction 1942)
+(defconst rim-mounted-treb 1923)
+(defconst rim-last-batch 17)
+(defconst rim-reserve 19)
+(defconst rim-pulse 820)
+(defconst rim-watch 821)
+(defconst rim-wave 823)
+(defconst rim-stop 824)
+(defconst rim-call 825)
+(defconst rim-leader 826)
+(defconst rim-post-x 827)
+(defconst rim-post-y 828)
+(defconst rim-foot-x 829)
+(defconst rim-foot-y 830)
+(defconst rim-beyond-x 831)
+(defconst rim-beyond-y 832)
+(defconst rim-fort 833)
+(defconst rim-close 834)
+(defconst rim-arch-start 835)
+(defconst rim-wall-hp 836)
+(defconst rim-low 837)
+(defconst rim-best 838)
+(defconst rim-front 839)
+(defconst rim-need 840)
+(defconst rim-cover 841)
+(defconst rim-min-force 842)
+(defconst rim-radius 843)
+(defconst rim-join-x 844)
+(defconst rim-join-y 845)
+(defconst rim-wall-start 846)
+(defconst rim-round 847)
+(defconst rim-alternate 937)
+(defconst rim-last-foe 848)
+(defconst rim-near-scan 849)
+(defconst rim-charge 850)
+(defconst rim-checks 861)
+(defconst rim-home-scan 863)
+(defconst rim-face-x 864)
+(defconst rim-face-y 865)
+(defconst rim-obstacle 866)
+(defconst rim-extend-hp 867)
+(defconst rim-strength 875)
+(defconst rim-pass-x 876)
+(defconst rim-pass-y 877)
+(defconst rim-check-ally 881)
+(defconst rim-aiding 882)
+(defconst rim-relief 883)
+(defconst rim-aid-x 884)
+(defconst rim-aid-y 885)
+(defconst rim-rear-x 886)
+(defconst rim-rear-y 887)
+(defconst rim-aid-id 888)
+(defconst rim-aid-count 889)
+(defconst rim-gun-id 890)
+(defconst rim-gun-owner 891)
+(defconst rim-gun-x 892)
+(defconst rim-gun-y 893)
+(defconst rim-gun-hp 894)
+(defconst rim-gun-dist 895)
+(defconst rim-arch-id 896)
+(defconst rim-arch-owner 897)
+(defconst rim-arch-x 898)
+(defconst rim-arch-y 899)
+(defconst rim-arch-dist 900)
+(defconst rim-last-gun 901)
+(defconst rim-last-arch 902)
+(defconst rim-last-hp 903)
+(defconst rim-next-group 904)
+(defconst rim-batch 905)
+(defconst rim-batch-start 906)
+(defconst rim-duty 907)
+(defconst rim-target 908)
+(defconst rim-owner 909)
+(defconst rim-prior 910)
+(defconst rim-artillery 911)
+(defconst rim-shooters 912)
+(defconst rim-mounted-gunners 923)
+(defconst rim-rally 26317)
+(defconst rim-stall-timer 50)
+(defconst rim-wave-timer 51)
+(defconst rim-rebuild-timer 52)
+(defconst rim-pull-timer 53)
+(defconst rim-flare-timer 54)
+(defconst rim-pack-timer 57)
+(defconst rim-join-timer 58)
+(defconst rim-wall-log-timer 59)
+(defconst rim-pass-timer 61)
+(defconst rim-support-timer 62)
+(defconst rim-relief-timer 64)
 
 (defrule
     (true)
 =>
+    (set-goal rim-pulse 0)
+    (set-goal rim-watch 0)
+    (set-goal rim-quarry -1)
+    (set-goal rim-charge 0)
+    (set-goal rim-check-ally 0)
+    (set-goal rim-aiding 0)
+    (set-goal rim-relief 0)
     (set-goal rim-breach 0)
-    (set-goal rim-wall-slot 0)
+    (set-goal rim-wave 0)
+    (set-goal rim-call 0)
+    (set-goal rim-stop 0)
+    (set-goal rim-last-gun -1)
+    (set-goal rim-last-arch -1)
+    (set-goal rim-last-foe 0)
+    (set-goal rim-round 0)
+    (set-goal rim-need 3)
     (disable-self)
 )
 
 (defrule
-    (or (map-type 12) (map-type 196))
-    (current-age >= castle-age)
-    (building-type-count town-center > 0)
-    (soldier-count >= 4)
-    (not (town-under-attack))
-    (not (enemy-buildings-in-town))
-    (up-enemy-units-in-town < 3)
+    (current-age >= feudal-age)
+    (or (soldier-count >= 2) (or (up-compare-goal rim-wave > 0)
+        (or (up-compare-goal rim-quarry >= 0) (up-compare-goal rim-aiding > 0))))
     (up-timer-status rim-breach-timer != timer-running)
 =>
-    (enable-timer rim-breach-timer 7)
-    (up-modify-goal rim-focus s:= sn-focus-player-number)
-    (up-modify-goal rim-foe s:= sn-target-player-number)
+    (enable-timer rim-breach-timer 2)
+    (up-get-fact 0 0 rim-time)
     (up-get-point position-self rim-home-x)
-    (set-goal rim-breach 1)
+    (up-modify-goal rim-focus s:= sn-focus-player-number)
+    (up-modify-goal rim-check-ally c:mod 8)
+    (up-modify-goal rim-check-ally c:+ 1)
+    (set-goal rim-checks 8)
+    (set-goal rim-alert 0)
+    (set-goal rim-home-scan 0)
     (set-goal rim-touch 1)
+    (set-goal rim-pulse 1)
 )
 
+; Seed once from the strategic target. DE's find-ordered can return -1
+; or fail to advance, leaving another enemy's blocking walls unexamined.
 (defrule
-    (goal rim-breach 1)
-    (up-compare-goal rim-foe >= 1)
-    (up-compare-goal rim-foe <= 8)
+    (goal rim-pulse 1)
+    (goal rim-watch 0)
+    (up-compare-sn sn-target-player-number >= 1)
+    (up-compare-sn sn-target-player-number <= 8)
 =>
-    (up-modify-sn sn-focus-player-number g:= rim-foe)
-    (set-goal rim-breach 2)
+    (up-modify-goal rim-watch s:= sn-target-player-number)
+    (up-modify-goal rim-watch c:- 1)
 )
 
 (defrule
-    (goal rim-breach 2)
-    (or (not (player-in-game focus-player)) (not (players-stance focus-player enemy)))
+    (goal rim-pulse 1)
+    (up-compare-goal rim-checks > 0)
 =>
-    (set-goal rim-breach 1)
+    (up-modify-goal rim-watch c:mod 8)
+    (up-modify-goal rim-watch c:+ 1)
+    (up-modify-sn sn-focus-player-number g:= rim-watch)
 )
 
 (defrule
-    (goal rim-breach 1)
+    (goal rim-pulse 1)
+    (up-compare-goal rim-checks > 0)
+    (not (and (player-valid focus-player) (and (player-in-game focus-player)
+        (and (stance-toward focus-player enemy) (players-stance focus-player enemy)))))
 =>
-    (up-find-player enemy find-closest rim-foe)
+    (up-modify-goal rim-checks c:- 1)
+    (up-jump-rule -2)
 )
 
 (defrule
-    (goal rim-breach 1)
-    (or (up-compare-goal rim-foe < 1) (up-compare-goal rim-foe > 8))
+    (goal rim-pulse 1)
+    (goal rim-checks 0)
 =>
-    (up-find-player enemy bf-ordered rim-foe)
+    (set-goal rim-watch 0)
 )
 
+; Advance once per sweep, not per opponent. An empty list from a second
+; enemy must not reset the first enemy's wall or shooter selection.
 (defrule
-    (goal rim-breach 1)
-    (up-compare-goal rim-foe >= 1)
-    (up-compare-goal rim-foe <= 8)
+    (goal rim-pulse 1)
+    (up-compare-goal rim-watch >= 1)
+    (up-compare-goal rim-watch g:<= rim-last-foe)
 =>
-    (up-modify-sn sn-focus-player-number g:= rim-foe)
-    (set-goal rim-breach 2)
+    (up-modify-goal rim-round c:+ 1)
+)
+
+; Host rules 8661/9730 can set town size to 999 during an offensive.
+; Then even a wall at the far end of the map trips the town alarm.
+(defrule
+    (goal rim-pulse 1)
+    (or (town-under-attack) (or (enemy-buildings-in-town) (up-enemy-units-in-town >= 3)))
+=>
+    (set-goal rim-alert 1)
 )
 
 (defrule
-    (goal rim-breach 2)
-    (player-in-game focus-player)
-    (players-stance focus-player enemy)
+    (goal rim-pulse 1)
+    (goal rim-alert 1)
+    (or (up-compare-sn sn-maximum-town-size > 20) (up-point-distance vec26 rim-home-x > 18))
+    (building-type-count town-center > 0)
 =>
     (up-full-reset-search)
     (up-set-target-point rim-home-x)
-    (up-find-remote c: gate-class c: 12)
-    (up-find-remote c: wall-class c: 40)
-    ; Undamaged wall segments can reside on the inactive object list.
-    (up-reset-search 0 0 1 0)
-    (up-filter-status c: 2 c: 1)
-    (up-find-status-remote c: wall-class c: 40)
-    (up-clean-search search-remote -1 0)
-    (up-remove-objects search-remote 20 g:!= rim-foe)
+    (up-filter-distance c: -1 c: 20)
+    (up-find-local c: town-center c: 8)
+    (up-find-local c: 903 c: 40)
+    (up-find-local c: 949 c: 20)
+    (up-find-local c: villager-class c: 120)
+    (up-remove-objects search-local 35 != 1)
+    (up-get-search-state rim-local)
+    ; Inside a real town radius, the original alarm is already local.
+    (set-goal rim-alert 21)
+    (up-modify-goal rim-alert s:- sn-maximum-town-size)
+    (up-modify-goal rim-alert c:min 1)
+    (up-modify-goal rim-alert g:max rim-local)
+    (set-goal rim-home-scan 1)
+    (set-strategic-number sn-focus-player-number 1)
+)
+
+(defrule
+    (goal rim-pulse 1)
+    (goal rim-home-scan 1)
+    (up-compare-goal rim-local > 0)
+    (up-set-target-object search-local c: 0)
+=>
+    (up-get-point position-object rim-danger-x)
+    (enable-timer rim-defend-timer 24)
+    (set-goal rim-force 0)
+)
+
+(defrule
+    (goal rim-pulse 1)
+    (goal rim-home-scan 1)
+    (goal rim-alert 0)
+    (player-valid focus-player)
+    (player-in-game focus-player)
+    (stance-toward focus-player enemy)
+=>
+    (up-reset-search 0 0 1 1)
+    (up-filter-include -1 -1 -1 -1)
+    (up-find-remote c: castle c: 2)
+    (up-find-remote c: 952 c: 2)
+    (up-find-remote c: town-center c: 2)
+    (up-find-remote c: 1665 c: 2)
+    (up-find-remote c: 1806 c: 2)
+    (up-filter-include 4 -1 -1 -1)
+    (up-find-remote c: -1 c: 8)
+    (up-remove-objects search-remote 19 != 2)
+    (up-remove-objects search-remote object-data-garrisoned > 0)
+    (up-get-search-state rim-local)
+    (up-modify-goal rim-alert g:= rim-remote)
+)
+
+(defrule
+    (goal rim-pulse 1)
+    (goal rim-home-scan 1)
+    (goal rim-alert 0)
+    (up-compare-sn sn-focus-player-number < 8)
+=>
+    (up-modify-sn sn-focus-player-number c:+ 1)
+    (up-jump-rule -2)
+)
+
+; Prevent a map-wide defensive target lock from fighting the direct
+; orders. Restore the host's setting at the end of this same pulse.
+(defrule
+    (goal rim-pulse 1)
+    (goal rim-home-scan 1)
+    (goal rim-alert 0)
+    (enemy-buildings-in-town)
+    (up-compare-sn sn-disable-defend-groups == 0)
+=>
+    (set-goal rim-home-scan 2)
+    (set-strategic-number sn-disable-defend-groups 1)
+)
+
+; Release only our own survivors. Local danger takes precedence over aid.
+(defrule
+    (goal rim-pulse 1)
+    (up-compare-goal rim-aiding > 0)
+    (up-modify-sn sn-focus-player-number g:= rim-aiding)
+    (or (timer-triggered rim-relief-timer) (or (up-compare-goal rim-alert > 0)
+        (or (building-type-count town-center == 0)
+            (not (and (player-in-game focus-player)
+                (and (stance-toward focus-player ally) (players-stance focus-player ally)))))))
+=>
+    (up-full-reset-search)
+    (up-set-group search-local c: rim-reserve)
+    (up-remove-objects search-local 20 g:!= rim-seat)
+    (up-remove-objects search-local 73 != rim-reserve)
+    (up-create-group 0 0 c: rim-reserve)
+    (up-modify-group-flag 0 c: rim-reserve)
+    (up-reset-group c: rim-reserve)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-get-search-state rim-local)
+    (set-goal rim-aiding 0)
+    (set-goal rim-relief 4)
+    (enable-timer rim-relief-timer 12)
+)
+
+(defrule
+    (goal rim-relief 4)
+    (up-compare-goal rim-alert > 0)
+    (up-compare-goal rim-local > 0)
+=>
+    (up-target-point rim-home-x 1 -1 1)
+)
+
+; Inspect one seat per pulse, independently of the host's flank pairing.
+; Only a completed, attacked allied TC or castle can draw a reserve.
+(defrule
+    (goal rim-pulse 1)
+    (goal rim-aiding 0)
+    (goal rim-alert 0)
+    (building-type-count town-center > 0)
+    (soldier-count >= 24)
+    (up-players-in-game ally >= 2)
+    (up-timer-status rim-relief-timer != timer-running)
+    (up-compare-goal rim-check-ally g:!= rim-seat)
+    (up-modify-sn sn-focus-player-number g:= rim-check-ally)
+    (player-valid focus-player)
+    (player-in-game focus-player)
+    (stance-toward focus-player ally)
+    (players-stance focus-player ally)
+=>
+    (up-full-reset-search)
+    (up-set-target-point vec26)
+    (up-find-remote c: town-center c: 8)
+    (up-find-remote c: castle c: 8)
+    (up-remove-objects search-remote 19 != 2)
+    (up-remove-objects search-remote 35 != 1)
     (up-clean-search search-remote 44 1)
     (up-get-search-state rim-local)
+    (set-goal rim-relief 1)
+)
+
+(defrule
+    (goal rim-relief 1)
+    (up-compare-goal rim-remote > 0)
+    (up-set-target-object search-remote c: 0)
+=>
+    (up-get-point position-object rim-aid-x)
+    (up-get-object-data 0 rim-aid-id)
+    (up-full-reset-search)
+    (up-set-target-point rim-aid-x)
+    (up-filter-distance c: 5 c: 52)
+    (up-find-local c: infantry-class c: 60)
+    (up-find-local c: cavalry-class c: 16)
+    (up-find-local c: 947 c: 12)
+    (up-find-local c: archery-class c: 16)
+    (up-find-local c: cavalry-archer-class c: 8)
+    (up-find-local c: rim-mounted-gunners c: 8)
+    (up-find-local c: 944 c: 8)
+    (up-remove-objects search-local 81 == 1744)
+    (up-remove-objects search-local 73 >= 7)
+    (up-remove-objects search-local 5 == 600)
+    (up-remove-objects search-local 5 == 605)
+    (up-remove-objects search-local 35 > 0)
+    (up-remove-objects search-local object-data-hitpoints < 25)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-clean-search search-local -1 0)
+    (up-clean-search search-local 44 1)
+    (up-remove-objects search-local -1 >= 12)
+    (up-get-search-state rim-local)
+    (set-goal rim-relief 2)
+)
+
+(defrule
+    (goal rim-relief 2)
+    (up-compare-goal rim-local >= 6)
+    (up-point-explored rim-aid-x == 15)
+    (up-set-target-object search-local c: 0)
+    (up-path-distance rim-aid-x 0 <= 60)
+=>
+    (up-create-group 0 0 c: rim-reserve)
+    (up-target-point rim-aid-x 19 -1 1)
+    (up-modify-goal rim-aiding g:= rim-check-ally)
+    (enable-timer rim-relief-timer 60)
+    (up-modify-goal rim-aid-count g:= rim-local)
+    (up-modify-goal rim-slot g:= rim-local)
+    (up-modify-goal rim-slot c:+ 2)
+    (up-copy-point rim-rear-x rim-aid-x)
+    (up-lerp-tiles rim-rear-x vec26 c: 6)
+    (up-bound-point rim-rear-x rim-rear-x)
+    (up-find-local c: monk c: 12)
+    (up-remove-objects search-local 0 g:== rim-courier)
+    (up-remove-objects search-local 5 == 603)
+    (up-remove-objects search-local 5 == 604)
+    (up-remove-objects search-local 5 == 631)
+    (up-remove-objects search-local 73 >= 7)
+    (up-remove-objects search-local 35 > 0)
+    (up-remove-objects search-local object-data-hitpoints < 25)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-remove-objects search-local -1 g:>= rim-slot)
+    (up-get-search-state rim-local)
+    (set-goal rim-relief 3)
+)
+
+; The first group contains soldiers only. Extend it before setting flags
+; only if the monks have a separate, reachable position behind the line.
+(defrule
+    (goal rim-relief 3)
+    (up-compare-goal rim-local g:> rim-aid-count)
+    (up-point-distance rim-aid-x vec26 >= 6)
+    (up-point-explored rim-rear-x == 15)
+    (up-set-target-object search-local g: rim-aid-count)
+    (up-path-distance rim-rear-x 1 <= 60)
+=>
+    (up-create-group 0 0 c: rim-reserve)
+    (up-remove-objects search-local -1 g:< rim-aid-count)
+    (up-target-point rim-rear-x 1 -1 1)
+)
+
+(defrule
+    (goal rim-relief 3)
+=>
+    (up-modify-group-flag 1 c: rim-reserve)
+    (up-get-group-size c: rim-reserve rim-local)
+    (up-modify-goal rim-remote g:= rim-local)
+    (up-modify-goal rim-remote g:- rim-aid-count)
+    (up-log-data 0 "RI:P%d:RELIEF" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:ALLY=%d" g: rim-aiding)
+    (up-log-data 0 "RI:POSTID=%d" g: rim-aid-id)
+    (up-log-data 0 "RI:GROUP=%d" g: rim-local)
+    (up-log-data 0 "RI:MONKS=%d" g: rim-remote)
+)
+
+; Wave 0: scout. Wave 1: one locked wall and the original participants.
+; Wave 2: keep control briefly while the army disengages.
+(defrule
+    (goal rim-pulse 1)
+    (goal rim-wave 0)
+    (up-compare-goal rim-hold == 0)
+    (building-type-count town-center > 0)
+    (soldier-count >= 4)
+    (goal rim-alert 0)
+    (up-timer-status rim-rebuild-timer != timer-running)
+=>
+    (set-goal rim-breach 1)
+    (set-goal rim-leader 0)
+    (set-goal rim-wall-id -1)
+    (set-goal rim-front 0)
+    (set-goal rim-radius 18)
+    (up-modify-goal rim-foe g:= rim-watch)
+)
+
+; Read every field from the same allied AI. A flare alone is not a command.
+(defrule
+    (goal rim-breach 1)
+    (up-players-in-game ally >= 2)
+    (up-timer-status rim-join-timer != timer-running)
+    (up-allied-goal any-ally rim-call == rim-rally)
+=>
+    (enable-timer rim-join-timer 12)
+    (set-goal rim-radius 52)
+    (up-get-player-fact this-any-ally 22 0 rim-leader)
+    (up-get-player-fact this-any-ally 36 rim-foe rim-foe)
+    (up-get-player-fact this-any-ally 36 rim-wall-id rim-wall-id)
+    (up-get-player-fact this-any-ally 36 rim-post-x rim-join-x)
+    (up-get-player-fact this-any-ally 36 rim-post-y rim-join-y)
+)
+
+(defrule
+    (goal rim-pulse 1)
+    (goal rim-wave 1)
+=>
+    (set-goal rim-breach 1)
+    (set-goal rim-stop 1)
+)
+
+(defrule
+    (goal rim-breach 1)
+    (up-compare-goal rim-foe >= 1)
+    (up-compare-goal rim-foe <= 8)
+=>
+    (up-modify-sn sn-focus-player-number g:= rim-foe)
+    (set-goal rim-breach 2)
+)
+
+; vec26 is the host's land army position. Search both object lists: an
+; undamaged wall is often inactive. Do not aim at the nearest wall to home.
+(defrule
+    (goal rim-breach 2)
+    (player-valid focus-player)
+    (player-in-game focus-player)
+    (stance-toward focus-player enemy)
+    (players-stance focus-player enemy)
+=>
+    (up-full-reset-search)
+    (up-set-target-point vec26)
+    (set-goal rim-near-scan 0)
     (set-goal rim-breach 3)
 )
 
+; Filter before the 40-object cap. Sorting a map-wide result afterwards
+; cannot recover a section that did not make the list.
 (defrule
     (goal rim-breach 3)
-    (up-compare-goal rim-wall-slot g:>= rim-remote)
+    (goal rim-wave 0)
+    (goal rim-leader 0)
+    (up-point-distance vec26 rim-home-x > 18)
 =>
-    (set-goal rim-wall-slot 0)
+    (up-filter-distance c: -1 c: 24)
+    (set-goal rim-near-scan 1)
 )
 
 (defrule
     (goal rim-breach 3)
+    (goal rim-wave 0)
+    (up-compare-goal rim-leader > 0)
+=>
+    (up-set-target-point rim-join-x)
+    (up-filter-distance c: -1 c: 20)
+)
+
+(defrule
+    (goal rim-breach 3)
+    (goal rim-wave 1)
+=>
+    (up-set-target-point rim-wall-x)
+    (up-filter-distance c: -1 c: 2)
+)
+
+(defrule
+    (goal rim-breach 3)
+=>
+    (up-find-remote c: gate-class c: 12)
+    (up-find-remote c: wall-class c: 40)
+    (up-reset-search 0 0 1 0)
+    (up-filter-status c: 2 c: 1)
+    (up-find-status-remote c: gate-class c: 12)
+    (up-find-status-remote c: wall-class c: 40)
+    (up-clean-search search-remote -1 0)
+    (up-remove-objects search-remote 20 g:!= rim-foe)
+    (up-remove-objects search-remote 19 != 2)
+    (up-remove-objects search-remote object-data-hitpoints <= 0)
+    (up-clean-search search-remote 44 1)
+    (up-get-search-state rim-local)
+)
+
+; A detached vanguard may be outside the host's army centroid.
+(defrule
+    (goal rim-breach 3)
+    (goal rim-near-scan 1)
+    (goal rim-remote 0)
+=>
+    (set-goal rim-near-scan 0)
+    (up-full-reset-search)
+    (up-set-target-point vec26)
+    (up-jump-rule -2)
+)
+
+(defrule
+    (goal rim-breach 3)
+    (or (goal rim-wave 1) (up-compare-goal rim-leader > 0))
+=>
+    (up-remove-objects search-remote 0 g:!= rim-wall-id)
+    (up-get-search-state rim-local)
+)
+
+; Try the closest face every other sweep. In between, keep rotating so
+; a stray fence or an inaccessible tile can never starve a reachable gate.
+(defrule
+    (goal rim-breach 3)
     (up-compare-goal rim-remote > 0)
-    (up-set-target-object search-remote g: rim-wall-slot)
+    (up-modify-goal rim-alternate g:= rim-round)
+    (up-modify-goal rim-alternate c:mod 2)
+    (up-modify-goal rim-slot g:= rim-round)
+    (up-modify-goal rim-slot c:+ 1)
+    (up-modify-goal rim-slot c:z/ 2)
+    (up-modify-goal rim-slot g:* rim-alternate)
+    (up-modify-goal rim-slot g:mod rim-remote)
+    (up-set-target-object search-remote g: rim-slot)
+=>
+    (up-get-point position-object rim-wall-x)
+    (set-goal rim-breach 4)
+)
+
+; Rotate along the line, not through its depth. A ram at the outer face
+; cannot hit the next row. Never change a gate, a committed or a shared ID.
+(defrule
+    (goal rim-breach 4)
+    (goal rim-near-scan 1)
+    (up-compare-goal rim-remote > 1)
+    (up-object-data 2 == 927)
+    (up-point-explored rim-wall-x != 0)
+=>
+    (up-set-target-point rim-wall-x)
+    (up-remove-objects search-remote 44 > 2)
+    (up-set-target-point vec26)
+    (up-clean-search search-remote 45 1)
+    (up-get-search-state rim-local)
+    (set-goal rim-slot 0)
+)
+
+(defrule
+    (goal rim-breach 4)
+    (up-compare-goal rim-remote > 0)
+    (up-set-target-object search-remote g: rim-slot)
 =>
     (up-get-point position-object rim-wall-x)
     (up-get-object-data 0 rim-wall-id)
-    (up-remove-objects search-remote 0 g:!= rim-wall-id)
-    (set-goal rim-breach 4)
+    (up-get-object-data 2 rim-obstacle)
+    (up-get-object-data 10 rim-wall-hp)
 )
 
 (defrule
     (goal rim-breach 4)
     (up-point-explored rim-wall-x != 0)
 =>
+    (up-full-reset-search)
     (up-set-target-point rim-wall-x)
-    (up-filter-distance c: -1 c: 18)
-    (up-find-local c: infantry-class c: 12)
-    (up-find-local c: archery-class c: 12)
-    (up-find-local c: cavalry-class c: 10)
-    (up-find-local c: cavalry-archer-class c: 6)
-    (up-find-local c: 944 c: 8)
-    (up-find-local c: 947 c: 6)
-    (up-remove-objects search-local 81 == 1744)
-    (up-remove-objects search-local object-data-garrisoned > 0)
-    (up-clean-search search-local -1 0)
+    (up-filter-distance c: -1 c: 12)
+    (set-strategic-number sn-focus-player-number 1)
+    (set-goal rim-remote 0)
+    (set-goal rim-fort 0)
+    (up-modify-goal rim-gun-id g:= rim-wall-id)
+    (up-modify-goal rim-gun-owner g:= rim-foe)
+    (up-modify-goal rim-gun-hp g:= rim-wall-hp)
+    (up-copy-point rim-gun-x rim-wall-x)
+    (up-modify-goal rim-arch-id g:= rim-wall-id)
+    (up-modify-goal rim-arch-owner g:= rim-foe)
+    (set-goal rim-gun-dist 65535)
+    (set-goal rim-arch-dist 65535)
+    (set-goal rim-stop 0)
+    (set-goal rim-breach 5)
+)
+
+; The wall, defending fort and mobile screen can have three different
+; owners. Keep the nearest target of each kind across all enemy seats.
+(defrule
+    (goal rim-breach 5)
+    (player-valid focus-player)
+    (player-in-game focus-player)
+    (stance-toward focus-player enemy)
+    (players-stance focus-player enemy)
+=>
+    (up-reset-search 0 0 1 1)
+    (up-filter-include -1 -1 -1 -1)
+    (up-find-remote c: castle c: 8)
+    (up-find-remote c: 952 c: 12)
+    (up-find-remote c: 1665 c: 4)
+    (up-find-remote c: 1806 c: 4)
+    (up-find-remote c: town-center c: 8)
+    (up-remove-objects search-remote 19 != 2)
+    (up-remove-objects search-remote object-data-hitpoints <= 0)
+    (up-clean-search search-remote 44 1)
+    (up-get-search-state rim-local)
+    (set-goal rim-breach 15)
+)
+
+(defrule
+    (goal rim-breach 15)
+    (up-compare-goal rim-remote > 0)
+    (up-set-target-object search-remote c: 0)
+    (up-object-data 44 g:< rim-gun-dist)
+=>
+    (up-get-object-data 44 rim-gun-dist)
+    (up-get-object-data 0 rim-gun-id)
+    (up-get-object-data 20 rim-gun-owner)
+    (up-get-object-data 10 rim-gun-hp)
+    (up-get-point position-object rim-gun-x)
+    (set-goal rim-fort 1)
+)
+
+(defrule
+    (goal rim-breach 15)
+=>
+    (up-reset-search 0 0 1 1)
+    (up-filter-include 4 -1 -1 -1)
+    (up-find-remote c: -1 c: 24)
+    (up-reset-search 0 0 1 0)
+    (up-filter-include 6 -1 -1 -1)
+    (up-find-remote c: -1 c: 6)
+    (up-reset-search 0 0 1 0)
+    (up-filter-include 3 -1 -1 -1)
+    (up-find-remote c: -1 c: 10)
+    (up-remove-objects search-remote 2 == 922)
+    (up-remove-objects search-remote object-data-hitpoints <= 0)
+    (up-remove-objects search-remote object-data-garrisoned > 0)
+    (up-clean-search search-remote 44 1)
     (up-get-search-state rim-local)
     (set-goal rim-breach 5)
 )
 
-; Only fill a missing siege slot. The base program owns normal replenishment.
 (defrule
     (goal rim-breach 5)
-    (up-timer-status rim-siege-timer != timer-running)
-    (unit-type-count-total battering-ram-line == 0)
-    (unit-type-count-total armored-elephant-line == 0)
-    (unit-type-count-total rim-guns == 0)
-    (unit-type-count-total trebuchet-set == 0)
-    (unit-type-count-total rim-traction == 0)
+    (up-compare-goal rim-remote > 0)
+    (up-set-target-object search-remote c: 0)
+    (up-object-data 44 g:< rim-arch-dist)
+    (up-get-object-data 8 rim-arch-x)
+    (up-get-object-data 9 rim-arch-y)
+    (up-point-explored rim-arch-x != 15)
 =>
+    (up-remove-objects search-remote -1 == 0)
+    (up-get-search-state rim-local)
+    (up-jump-rule -1)
+)
+
+(defrule
+    (goal rim-breach 5)
+    (up-compare-goal rim-remote > 0)
+    (up-set-target-object search-remote c: 0)
+    (up-object-data 44 g:< rim-arch-dist)
+=>
+    (up-get-object-data 44 rim-arch-dist)
+    (up-get-object-data 0 rim-arch-id)
+    (up-get-object-data 20 rim-arch-owner)
+)
+
+(defrule
+    (goal rim-breach 5)
+    (up-compare-sn sn-focus-player-number < 8)
+=>
+    (set-goal rim-remote 0)
+    (up-modify-sn sn-focus-player-number c:+ 1)
+    (up-jump-rule -6)
+)
+
+; Count only this wave, not reinforcements, raiders or the relief party.
+; Measure travel from the siege train before considering nearby infantry.
+(defrule
+    (goal rim-breach 5)
+    (goal rim-wave 1)
+=>
+    (up-full-reset-search)
+    (up-set-target-point rim-wall-x)
+    (up-filter-include 4 -1 -1 -1)
+    (up-find-local c: -1 c: 240)
+    (up-remove-objects search-local 73 < rim-battery)
+    (up-remove-objects search-local 73 > rim-last-batch)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-get-search-state rim-local)
+    (up-modify-goal rim-strength g:= rim-local)
+    (up-remove-objects search-local 73 g:< rim-arch-start)
+    (up-remove-objects search-local 44 g:> rim-radius)
+    (up-get-search-state rim-local)
+    (up-modify-goal rim-front g:= rim-local)
+    (up-reset-search 1 1 0 0)
+    (up-find-local c: battering-ram-line c: 40)
+    (up-find-local c: armored-elephant-line c: 40)
+    (up-find-local c: rim-guns c: 40)
+    (up-find-local c: trebuchet-set c: 40)
+    (up-find-local c: rim-mounted-treb c: 40)
+    (up-find-local c: rim-traction c: 40)
+    (up-remove-objects search-local 73 < rim-battery)
+    (up-remove-objects search-local 73 > rim-last-batch)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-clean-search search-local 44 1)
+    (up-get-search-state rim-local)
+    (set-goal rim-distance 65535)
+    (set-goal rim-breach 12)
+)
+
+(defrule
+    (goal rim-breach 12)
+    (goal rim-local 0)
+    (up-compare-goal rim-strength > 0)
+=>
+    (up-reset-search 1 1 0 0)
+    (up-find-local c: -1 c: 240)
+    (up-remove-objects search-local 73 < rim-battery)
+    (up-remove-objects search-local 73 > rim-last-batch)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-clean-search search-local 44 1)
+    (up-get-search-state rim-local)
+)
+
+(defrule
+    (goal rim-breach 12)
+    (up-compare-goal rim-local > 0)
+    (up-set-target-object search-local c: 0)
+=>
+    (up-get-object-data 44 rim-distance)
+    (up-modify-goal rim-slot g:= rim-distance)
+    (up-modify-goal rim-slot c:+ 16)
+)
+
+; A guard finding a distant detour must not cancel a battery on the march.
+; Test the exact far tile from the nearest attacker once it reaches the
+; front, allowing the six-tile probe and ten extra tiles to go around.
+(defrule
+    (goal rim-breach 12)
+    (goal rim-leader 0)
+    (up-compare-goal rim-local > 0)
+    (up-compare-goal rim-distance <= 18)
+    (up-path-distance rim-beyond-x 1 g:<= rim-slot)
+=>
+    (up-copy-point rim-pass-x rim-wall-x)
+    (enable-timer rim-pass-timer 36)
+    (set-goal rim-stop 1)
+    (set-goal rim-breach 0)
+    (up-log-data 0 "RI:P%d:SIEGEPATH" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:WALLID=%d" g: rim-wall-id)
+    (up-log-data 0 "RI:DIST=%d" g: rim-distance)
+)
+
+(defrule
+    (goal rim-breach 12)
+    (or (up-compare-goal rim-distance g:< rim-best) (or (up-compare-goal rim-wall-hp g:< rim-low)
+        (and (up-compare-goal rim-gun-id g:== rim-last-gun) (up-compare-goal rim-gun-hp g:< rim-last-hp))))
+=>
+    (up-modify-goal rim-low g:min rim-wall-hp)
+    (up-modify-goal rim-best g:min rim-distance)
+    (enable-timer rim-stall-timer 36)
+)
+
+(defrule
+    (goal rim-breach 12)
+    (or (up-compare-goal rim-strength g:< rim-min-force) (up-compare-goal rim-front g:< rim-cover))
+=>
+    (set-goal rim-stop 4)
+)
+
+(defrule
+    (goal rim-breach 12)
+    (up-compare-goal rim-leader >= 1)
+    (up-compare-goal rim-leader <= 8)
+    (up-modify-sn sn-focus-player-number g:= rim-leader)
+    (not (and (player-in-game focus-player) (and (players-stance focus-player ally)
+        (and (up-allied-goal focus-player rim-call == rim-rally)
+             (up-allied-goal focus-player rim-wall-id g:== rim-wall-id)))))
+=>
+    (set-goal rim-stop 5)
+)
+
+(defrule
+    (goal rim-pulse 1)
+    (goal rim-wave 1)
+    (or (up-compare-goal rim-hold > 0)
+        (or (up-compare-goal rim-alert > 0) (building-type-count town-center == 0)))
+=>
+    (set-goal rim-stop 2)
+)
+
+; Travel consumes the wave timer too. Allow one extension if the battery
+; arrived and cut at least a quarter off the starting HP. Support follows
+; the caller's signal; neither can reset the no-progress deadline here.
+(defrule
+    (goal rim-breach 12)
+    (goal rim-stop 0)
+    (timer-triggered rim-wave-timer)
+    (up-compare-goal rim-extend-hp >= 0)
+    (or (up-compare-goal rim-leader > 0)
+        (and (up-timer-status rim-stall-timer == timer-running)
+             (and (up-compare-goal rim-distance <= 18)
+                  (up-compare-goal rim-wall-hp g:<= rim-extend-hp))))
+=>
+    (set-goal rim-extend-hp -1)
+    (enable-timer rim-wave-timer 90)
+    (up-log-data 0 "RI:P%d:SIEGEEXTEND" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:WALLID=%d" g: rim-wall-id)
+    (up-log-data 0 "RI:HP=%d" g: rim-wall-hp)
+)
+
+(defrule
+    (goal rim-breach 12)
+    (goal rim-stop 0)
+    (or (and (goal rim-leader 0) (timer-triggered rim-stall-timer)) (timer-triggered rim-wave-timer))
+=>
+    (set-goal rim-stop 3)
+)
+
+; A blocked wall tile alone proves nothing. Probe six tiles beyond the
+; obstacle from a real soldier, allowing the pathfinder to use an open gap.
+(defrule
+    (goal rim-breach 5)
+=>
+    (up-modify-sn sn-focus-player-number g:= rim-foe)
+    (up-full-reset-search)
+    (up-set-target-point rim-wall-x)
+    (up-filter-distance c: -1 g: rim-radius)
+    (up-find-local c: infantry-class c: 16)
+    (up-find-local c: archery-class c: 12)
+    (up-find-local c: cavalry-class c: 12)
+    (up-find-local c: cavalry-archer-class c: 6)
+    (up-find-local c: rim-mounted-gunners c: 8)
+    (up-find-local c: 944 c: 8)
+    (up-find-local c: 947 c: 6)
+    (up-remove-objects search-local 81 == 1744)
+    (up-remove-objects search-local 81 == rim-mounted-treb)
+    (up-remove-objects search-local 73 >= 7)
+    (up-remove-objects search-local 5 == 605)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-clean-search search-local -1 0)
+    (up-clean-search search-local 44 1)
+    (up-remove-objects search-local -1 >= 8)
+    (up-get-search-state rim-local)
+    (up-modify-goal rim-front g:= rim-local)
     (set-goal rim-breach 6)
 )
 
 (defrule
     (goal rim-breach 6)
+    (up-compare-goal rim-local g:>= rim-need)
+    (up-set-target-object search-local c: 0)
+=>
+    (up-get-point position-object rim-foot-x)
+    (up-copy-point rim-post-x rim-foot-x)
+    (up-copy-point rim-beyond-x rim-wall-x)
+    (up-lerp-tiles rim-beyond-x rim-foot-x c: -6)
+    (up-bound-point rim-beyond-x rim-beyond-x)
+    (set-goal rim-close 0)
+    (set-goal rim-breach 7)
+)
+
+; On a diagonal, six tiles can still land on the next row of a known
+; wall. Reaching a tile near that row does not prove there is a way in.
+(defrule
+    (goal rim-breach 7)
+    (up-point-explored rim-beyond-x != 0)
+    (or (up-point-contains rim-beyond-x c: wall-class) (up-point-contains rim-beyond-x c: gate-class))
+=>
+    (up-lerp-tiles rim-beyond-x rim-wall-x c: -4)
+    (up-bound-point rim-beyond-x rim-beyond-x)
+)
+
+(defrule
+    (goal rim-breach 7)
+    (or (up-timer-status rim-pass-timer != timer-running) (up-point-distance rim-wall-x rim-pass-x > 6))
+    (up-point-distance rim-wall-x rim-beyond-x >= 4)
+    (up-path-distance rim-beyond-x 0 == 65535)
+    (up-set-target-object search-local c: 1)
+    (up-path-distance rim-beyond-x 0 == 65535)
+    (up-set-target-object search-local c: 0)
+    (or (goal rim-leader 0) (and (up-point-explored rim-join-x != 0) (up-path-distance rim-join-x 0 <= 65)))
+=>
+    (up-copy-point rim-foot-x rim-wall-x)
+    (up-lerp-tiles rim-foot-x rim-post-x c: 2)
+    (up-bound-point rim-foot-x rim-foot-x)
+    (up-copy-point rim-face-x rim-wall-x)
+    (up-lerp-tiles rim-face-x rim-post-x c: 1)
+    (up-bound-point rim-face-x rim-face-x)
+    (set-goal rim-breach 8)
+)
+
+; Path option 0 accepts a tile several squares short. Do not count a
+; known intervening wall or tree as melee access, even if that path exists.
+(defrule
+    (goal rim-breach 8)
+    (or (or (up-path-distance rim-wall-x 0 <= 65) (up-path-distance rim-foot-x 1 <= 65))
+        (and (up-point-explored rim-face-x != 0) (up-path-distance rim-face-x 1 <= 65)))
+    (not (and (goal rim-obstacle 927)
+        (and (up-point-distance rim-wall-x rim-face-x > 0)
+        (and (up-point-explored rim-face-x != 0)
+             (or (up-point-contains rim-face-x c: wall-class)
+                 (or (up-point-contains rim-face-x c: gate-class)
+                     (up-point-contains rim-face-x c: 915)))))))
+=>
+    (set-goal rim-close 1)
+)
+
+; Keep Black Forest's early supply order separate from dispatch.
+(defrule
+    (goal rim-breach 6)
+    (goal rim-local 0)
+    (goal rim-leader 0)
+    (or (map-type 12) (map-type 196))
+=>
+    (set-goal rim-front 0)
+    (set-goal rim-close 1)
+    (set-goal rim-breach 8)
+)
+
+; Queue missing siege without delaying the assault.
+(defrule
+    (goal rim-breach 8)
+    (current-age >= castle-age)
+    (up-timer-status rim-siege-timer != timer-running)
+    (unit-type-count-total rim-guns == 0)
+    (unit-type-count-total trebuchet-set == 0)
+    (unit-type-count-total rim-traction == 0)
+    (unit-type-count-total rim-mounted-treb == 0)
+    (or (up-compare-goal rim-fort > 0) (and (unit-type-count-total battering-ram-line == 0)
+        (unit-type-count-total armored-elephant-line == 0)))
+=>
+    (set-goal rim-breach 9)
+)
+
+(defrule
+    (goal rim-breach 9)
+    (can-train rim-guns)
+=>
+    (train rim-guns)
+    (set-goal rim-breach 8)
+    (enable-timer rim-siege-timer 30)
+)
+
+(defrule
+    (goal rim-breach 9)
+    (can-train trebuchet)
+=>
+    (train trebuchet)
+    (set-goal rim-breach 8)
+    (enable-timer rim-siege-timer 30)
+)
+
+(defrule
+    (goal rim-breach 9)
+    (can-train rim-traction)
+=>
+    (train rim-traction)
+    (set-goal rim-breach 8)
+    (enable-timer rim-siege-timer 30)
+)
+
+(defrule
+    (goal rim-breach 9)
+    (can-train rim-mounted-treb)
+=>
+    (train rim-mounted-treb)
+    (set-goal rim-breach 8)
+    (enable-timer rim-siege-timer 30)
+)
+
+(defrule
+    (goal rim-breach 9)
     (soldier-count >= 8)
     (building-type-count-total siege-workshop == 0)
     (up-pending-objects c: siege-workshop == 0)
     (can-build siege-workshop)
 =>
     (build siege-workshop)
+    (set-goal rim-breach 8)
     (enable-timer rim-siege-timer 30)
-    (set-goal rim-breach 5)
 )
 
 (defrule
-    (goal rim-breach 6)
+    (goal rim-breach 9)
+    (goal rim-close 1)
     (building-type-count siege-workshop > 0)
+    (unit-type-count-total battering-ram-line < 2)
     (can-train battering-ram-line)
 =>
     (train battering-ram-line)
+    (set-goal rim-breach 8)
     (enable-timer rim-siege-timer 30)
-    (set-goal rim-breach 5)
 )
 
 (defrule
-    (goal rim-breach 6)
+    (goal rim-breach 9)
+    (goal rim-close 1)
     (building-type-count siege-workshop > 0)
+    (unit-type-count-total armored-elephant-line < 2)
     (can-train armored-elephant-line)
 =>
     (train armored-elephant-line)
@@ -179,92 +1057,411 @@
 )
 
 (defrule
-    (up-compare-goal rim-breach >= 5)
-    (up-compare-goal rim-local >= 3)
+    (or (goal rim-breach 8) (goal rim-breach 9))
+    (up-compare-goal rim-front > 0)
 =>
-    (up-reset-search 1 1 0 0)
-    (up-filter-distance c: -1 c: 45)
-    (up-find-local c: battering-ram-line c: 5)
-    (up-find-local c: armored-elephant-line c: 5)
-    (up-find-local c: rim-guns c: 5)
-    (up-find-local c: trebuchet-set c: 5)
-    (up-find-local c: rim-traction c: 3)
-    (up-remove-objects search-local object-data-garrisoned > 0)
-    (up-remove-objects search-local 23 g:== rim-wall-id)
-    (up-remove-objects search-local 5 == 600)
-    (up-clean-search search-local 44 1)
-    (up-remove-objects search-local -1 >= 3)
+    (up-full-reset-search)
+    (up-set-target-point rim-gun-x)
+    (up-find-local c: rim-guns c: 240)
+    (up-find-local c: trebuchet-set c: 240)
+    (up-find-local c: 951 c: 240)
+    (up-find-local c: 954 c: 240)
+    (up-find-local c: rim-mounted-treb c: 240)
+    (up-find-local c: rim-traction c: 240)
+    (up-clean-search search-local -1 0)
     (up-get-search-state rim-local)
-    (set-goal rim-breach 7)
+    (up-modify-goal rim-slot g:= rim-local)
+    (up-modify-goal rim-slot c:- 1)
+    (set-goal rim-next-group rim-battery)
+    (set-goal rim-arch-start 18)
+    (set-goal rim-wall-start 18)
+    (set-goal rim-duty 0)
+    (set-goal rim-strength 0)
+    (set-goal rim-shooters 0)
+    (set-goal rim-breach 10)
 )
 
+; Check the firing window against the actual gun target, not the wall.
+; Across an impassable approach only a weapon already in range may fire.
 (defrule
-    (goal rim-breach 7)
-    (up-compare-goal rim-local > 0)
-    (up-compare-goal rim-remote > 0)
-    (up-set-target-object search-local c: 0)
-    (up-path-distance rim-wall-x 0 <= 55)
-=>
-    (set-goal rim-breach 9)
-)
-
-; A wall can block a path even though a deployed gun can already hit it.
-(defrule
-    (goal rim-breach 7)
-    (up-compare-goal rim-local > 0)
-=>
-    (up-remove-objects search-local object-data-range < 8)
-    (up-remove-objects search-local -1 >= 1)
-    (up-get-search-state rim-local)
-    (set-goal rim-breach 8)
-)
-
-(defrule
-    (goal rim-breach 8)
-    (up-compare-goal rim-local > 0)
-    (up-set-target-object search-local c: 0)
+    (goal rim-breach 10)
+    (up-compare-goal rim-slot >= 0)
+    (up-set-target-object search-local g: rim-slot)
     (up-get-object-data 44 rim-distance)
-    (up-object-data object-data-range g:>= rim-distance)
+    (or (up-object-data 62 g:> rim-distance)
+        (and (goal rim-close 0) (up-object-data object-data-range g:< rim-distance)))
 =>
-    (set-goal rim-breach 9)
+    (up-remove-objects search-local -1 g:== rim-slot)
 )
 
 (defrule
-    (goal rim-breach 9)
-    (up-compare-goal rim-remote > 0)
+    (goal rim-breach 10)
+    (up-compare-goal rim-slot >= 0)
+=>
+    (up-modify-goal rim-slot c:- 1)
+    (up-jump-rule -2)
+)
+
+; Duties are assigned in order: guns, shooters, remaining land military.
+; Previous batches are already flagged, so a mounted trebuchet cannot
+; also be picked as cavalry. Monks and civilian commands never enter.
+(defrule
+    (goal rim-breach 10)
+    (goal rim-duty 1)
+=>
+    (up-modify-goal rim-arch-start g:= rim-next-group)
+    (up-full-reset-search)
+    (up-filter-include 4 -1 -1 -1)
+    (up-find-local c: -1 c: 240)
+    (up-remove-objects search-local object-data-range <= 1)
+    (up-remove-objects search-local 2 == 913)
+)
+
+(defrule
+    (goal rim-breach 10)
+    (goal rim-duty 2)
+=>
+    (up-modify-goal rim-wall-start g:= rim-next-group)
+    (up-modify-goal rim-shooters g:= rim-strength)
+    (up-modify-goal rim-shooters g:- rim-artillery)
+    (up-full-reset-search)
+    (up-filter-include 4 -1 -1 -1)
+    (up-find-local c: -1 c: 240)
+)
+
+; Do not reassign guns rejected inside their minimum range.
+(defrule
+    (goal rim-breach 10)
+    (up-compare-goal rim-duty > 0)
+=>
+    (up-remove-objects search-local 2 == 951)
+    (up-remove-objects search-local 2 == 954)
+    (up-remove-objects search-local 81 == 36)
+    (up-remove-objects search-local 81 == 1709)
+    (up-remove-objects search-local 81 == rim-mounted-treb)
+    (up-remove-objects search-local 81 == rim-traction)
+)
+
+(defrule
+    (goal rim-breach 10)
+=>
+    (up-remove-objects search-local 20 g:!= rim-seat)
+    (up-remove-objects search-local 2 == 922)
+    (up-remove-objects search-local 2 == 918)
+    (up-remove-objects search-local 2 == 943)
+    (up-remove-objects search-local 73 >= 7)
+    (up-remove-objects search-local 5 == 605)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-remove-objects search-local object-data-hitpoints <= 0)
+    (up-set-target-point rim-wall-x)
+    (up-clean-search search-local 44 1)
+    (up-get-search-state rim-local)
+    (set-goal rim-batch-start 0)
+)
+
+; DE stores at most 40 members per group. Keep contiguous group ranges
+; for the three duties, reserving 18 and 19 for interceptors and relief.
+(defrule
+    (goal rim-breach 10)
+    (up-compare-goal rim-batch-start g:< rim-local)
+    (up-compare-goal rim-next-group <= rim-last-batch)
+=>
+    (up-create-group rim-batch-start 0 g: rim-next-group)
+    (up-modify-group-flag 1 g: rim-next-group)
+    (up-get-group-size g: rim-next-group rim-slot)
+    (up-modify-goal rim-strength g:+ rim-slot)
+    (up-modify-goal rim-next-group c:+ 1)
+    (up-modify-goal rim-batch-start c:+ 40)
+    (up-jump-rule -1)
+)
+
+(defrule
+    (goal rim-breach 10)
+    (goal rim-duty 0)
+=>
+    (up-modify-goal rim-artillery g:= rim-strength)
+)
+
+(defrule
+    (goal rim-breach 10)
+    (goal rim-close 1)
+    (up-compare-goal rim-duty < 2)
+=>
+    (up-modify-goal rim-duty c:+ 1)
+    (up-jump-rule -7)
+)
+
+(defrule
+    (or (and (goal rim-breach 10) (up-compare-goal rim-strength > 0))
+        (and (goal rim-breach 12) (goal rim-stop 0)))
+=>
+    (set-goal rim-batch rim-battery)
+    (set-goal rim-breach 11)
+)
+
+; Refresh a role when its target changes. Otherwise only recover dropped
+; orders, never interrupt a projectile or a trebuchet unpacking in place.
+(defrule
+    (goal rim-breach 11)
+=>
+    (up-full-reset-search)
+    (up-set-group search-local g: rim-batch)
+    (up-remove-objects search-local 20 g:!= rim-seat)
+    (up-remove-objects search-local 73 g:!= rim-batch)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-get-search-state rim-local)
+    (up-modify-goal rim-target g:= rim-wall-id)
+    (up-modify-goal rim-owner g:= rim-foe)
+    (up-modify-goal rim-prior g:= rim-wall-id)
+)
+
+(defrule
+    (goal rim-breach 11)
+    (up-compare-goal rim-batch g:< rim-arch-start)
+=>
+    (up-modify-goal rim-target g:= rim-gun-id)
+    (up-modify-goal rim-owner g:= rim-gun-owner)
+    (up-modify-goal rim-prior g:= rim-last-gun)
+)
+
+(defrule
+    (goal rim-breach 11)
+    (up-compare-goal rim-batch g:>= rim-arch-start)
+    (up-compare-goal rim-batch g:< rim-wall-start)
+=>
+    (up-modify-goal rim-target g:= rim-arch-id)
+    (up-modify-goal rim-owner g:= rim-arch-owner)
+    (up-modify-goal rim-prior g:= rim-last-arch)
+)
+
+(defrule
+    (goal rim-breach 11)
+    (goal rim-wave 1)
+    (up-compare-goal rim-target g:== rim-prior)
+=>
+    (up-remove-objects search-local 49 != 1)
+    (up-remove-objects search-local 23 g:== rim-target)
+    (up-get-search-state rim-local)
+)
+
+(defrule
+    (goal rim-breach 11)
+    (up-compare-goal rim-local > 0)
+    (up-modify-sn sn-focus-player-number g:= rim-owner)
+    (player-in-game focus-player)
+    (stance-toward focus-player enemy)
+    (players-stance focus-player enemy)
+    (up-add-object-by-id search-remote g: rim-target)
     (up-set-target-object search-remote c: 0)
-    (up-object-data 20 g:== rim-foe)
+    (up-object-data 20 g:== rim-owner)
 =>
     (up-target-objects 1 action-default -1 1)
-    (up-get-fact 0 0 rim-time)
+)
+
+(defrule
+    (goal rim-breach 11)
+    (up-modify-goal rim-batch c:+ 1)
+    (up-compare-goal rim-batch g:< rim-next-group)
+=>
+    (up-jump-rule -6)
+)
+
+(defrule
+    (goal rim-breach 11)
+=>
+    (up-modify-goal rim-last-gun g:= rim-gun-id)
+    (up-modify-goal rim-last-arch g:= rim-arch-id)
+    (up-modify-goal rim-last-hp g:= rim-gun-hp)
+    (set-goal rim-breach 13)
+)
+
+; Do not divert an ally for a transient obstruction or a distant march.
+(defrule
+    (goal rim-breach 13)
+    (goal rim-wave 1)
+    (goal rim-stop 0)
+    (goal rim-leader 0)
+    (goal rim-call 0)
+    (up-players-in-game ally >= 2)
+    (timer-triggered rim-support-timer)
+    (up-compare-goal rim-distance <= 18)
+    ; Publish even when a recent flare prevents another map ping.
+    (up-modify-goal rim-call c:= rim-rally)
+    (up-timer-status rim-flare-timer != timer-running)
+=>
+    (up-send-flare rim-wall-x)
+    (enable-timer rim-flare-timer 75)
+)
+
+(defrule
+    (goal rim-breach 13)
+    (goal rim-wave 0)
+    (up-compare-goal rim-leader > 0)
+=>
+    (up-log-data 0 "RI:P%d:SIEGEJOIN" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:ALLY=%d" g: rim-leader)
+    (up-log-data 0 "RI:WALLID=%d" g: rim-wall-id)
+)
+
+(defrule
+    (goal rim-breach 13)
+    (goal rim-wave 0)
+=>
+    (up-modify-goal rim-min-force g:= rim-strength)
+    (up-modify-goal rim-min-force c:/ 2)
+    (up-modify-goal rim-min-force c:max 1)
+    (up-modify-goal rim-cover g:= rim-close)
+    (up-modify-goal rim-cover c:* 2)
+    (up-modify-goal rim-low g:= rim-wall-hp)
+    (set-goal rim-best 65535)
+    (up-modify-goal rim-extend-hp g:= rim-wall-hp)
+    (up-modify-goal rim-extend-hp c:* 3)
+    (up-modify-goal rim-extend-hp c:z/ 4)
+    (up-modify-goal rim-need g:= rim-front)
+    (up-modify-goal rim-need c:+ 1)
+    (up-modify-goal rim-need c:max 5)
+    (up-modify-goal rim-need c:min 8)
+    (set-goal rim-wave 1)
+    (enable-timer rim-stall-timer 36)
+    (enable-timer rim-wave-timer 165)
+    (enable-timer rim-support-timer 18)
     (up-log-data 0 "RI:P%d:BREACH" g: rim-seat)
     (up-log-data 0 "RI:SEC=%d" g: rim-time)
     (up-log-data 0 "RI:TARGET=%d" g: rim-foe)
-    (up-log-data 0 "RI:GROUP=%d" g: rim-local)
+    (up-log-data 0 "RI:WALLID=%d" g: rim-wall-id)
+    (up-log-data 0 "RI:GROUP=%d" g: rim-strength)
+    (up-log-data 0 "RI:GUNS=%d" g: rim-artillery)
+    (up-log-data 0 "RI:GUNID=%d" g: rim-gun-id)
+    (up-log-data 0 "RI:SHOOTERS=%d" g: rim-shooters)
+    (up-log-data 0 "RI:ARCHID=%d" g: rim-arch-id)
+    (up-log-data 0 "RI:HP=%d" g: rim-wall-hp)
     (up-log-data 0 "RI:X=%d" g: rim-wall-x)
     (up-log-data 0 "RI:Y=%d" g: rim-wall-y)
 )
 
-; A stray fence near home must not starve a different front indefinitely.
+; Stop publishing before withdrawing so supporting RIs recall their own troops.
 (defrule
-    (up-compare-goal rim-breach >= 4)
-    (up-compare-goal rim-breach < 9)
+    (goal rim-wave 1)
+    (up-compare-goal rim-stop >= 2)
 =>
-    (up-modify-goal rim-wall-slot c:+ 1)
+    (set-goal rim-call 0)
+    (set-goal rim-wave 2)
+    (enable-timer rim-rebuild-timer 45)
+    (enable-timer rim-pull-timer 10)
+    (up-log-data 0 "RI:P%d:SIEGEBACK" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:CAUSE=%d" g: rim-stop)
+    (up-log-data 0 "RI:WALLID=%d" g: rim-wall-id)
+    (up-log-data 0 "RI:FRONT=%d" g: rim-front)
+    (up-log-data 0 "RI:COVER=%d" g: rim-cover)
+    (up-log-data 0 "RI:HP=%d" g: rim-wall-hp)
+    (up-log-data 0 "RI:DIST=%d" g: rim-best)
+    (up-full-reset-search)
+    (up-find-local c: 954 c: 240)
+    (up-remove-objects search-local 73 < rim-battery)
+    (up-remove-objects search-local 73 > rim-last-batch)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-get-search-state rim-local)
+)
+
+; Deployed trebuchets must pack before they can follow the screen.
+(defrule
+    (up-compare-goal rim-stop >= 2)
+    (up-compare-goal rim-local > 0)
+=>
+    (up-target-point rim-home-x 16 -1 -1)
+    (enable-timer rim-pack-timer 6)
 )
 
 (defrule
-    (up-compare-goal rim-breach > 0)
-=>
-    (up-modify-sn sn-focus-player-number g:= rim-focus)
-    (set-goal rim-breach 0)
-)
-
-; Rule 9735 leaves this exact placement point for Immortal's next pass.
-(defrule
-    (or (goal rim-touch 1) (or (map-type 12) (map-type 196)))
+    (goal rim-pulse 1)
+    (goal rim-wave 2)
+    (or (up-compare-goal rim-stop >= 2) (timer-triggered rim-pack-timer))
 =>
     (up-full-reset-search)
-    (up-set-precise-target-point vec22)
-    (set-goal rim-touch 0)
+    (up-filter-include 4 -1 -1 -1)
+    (up-find-local c: -1 c: 240)
+    (up-remove-objects search-local 73 < rim-battery)
+    (up-remove-objects search-local 73 > rim-last-batch)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-remove-objects search-local 2 == 954)
+    (up-get-search-state rim-local)
+    (set-goal rim-breach 14)
+)
+
+(defrule
+    (goal rim-breach 14)
+    (timer-triggered rim-pack-timer)
+=>
+    (disable-timer rim-pack-timer)
+    (up-remove-objects search-local 2 != 951)
+    (up-get-search-state rim-local)
+)
+
+(defrule
+    (goal rim-breach 14)
+    (up-compare-goal rim-local > 0)
+=>
+    (up-target-point rim-home-x 1 -1 1)
+)
+
+; Rebuild each flag-clearing group from still-owned units: a conversion
+; must not modify the new owner's control groups.
+(defrule
+    (goal rim-pulse 1)
+    (or (goal rim-stop 1) (and (goal rim-wave 2) (timer-triggered rim-pull-timer)))
+=>
+    (set-goal rim-call 0)
+    (set-goal rim-wave 0)
+    (set-goal rim-batch rim-battery)
+    (set-goal rim-breach 16)
+)
+
+(defrule
+    (goal rim-breach 16)
+=>
+    (up-full-reset-search)
+    (up-set-group search-local g: rim-batch)
+    (up-remove-objects search-local 20 g:!= rim-seat)
+    (up-remove-objects search-local 73 g:!= rim-batch)
+    (up-create-group 0 0 g: rim-batch)
+    (up-modify-group-flag 0 g: rim-batch)
+    (up-reset-group g: rim-batch)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-remove-objects search-local 23 g:!= rim-wall-id)
+    (up-get-search-state rim-local)
+)
+
+(defrule
+    (goal rim-stop 1)
+    (up-modify-goal rim-need c:= 3)
+    (up-compare-goal rim-local > 0)
+=>
+    (up-target-point rim-wall-x 5 -1 -1)
+)
+
+(defrule
+    (goal rim-breach 16)
+    (up-modify-goal rim-batch c:+ 1)
+    (up-compare-goal rim-batch g:< rim-next-group)
+=>
+    (up-jump-rule -3)
+)
+
+; Record why a front did not launch, not just the orders that succeeded.
+(defrule
+    (goal rim-wave 0)
+    (up-compare-goal rim-breach >= 3)
+    (up-compare-goal rim-breach <= 11)
+    (or (up-compare-goal rim-wall-id >= 0) (up-point-distance vec26 rim-home-x > 18))
+    (up-timer-status rim-wall-log-timer != timer-running)
+=>
+    (enable-timer rim-wall-log-timer 23)
+    (up-log-data 0 "RI:P%d:WALLSCAN" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:TARGET=%d" g: rim-foe)
+    (up-log-data 0 "RI:WALLID=%d" g: rim-wall-id)
+    (up-log-data 0 "RI:STAGE=%d" g: rim-breach)
+    (up-log-data 0 "RI:FRONT=%d" g: rim-front)
 )

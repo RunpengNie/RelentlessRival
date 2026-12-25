@@ -23,7 +23,7 @@ COMPARE = {"==": operator.eq, "!=": operator.ne, ">": operator.gt,
            "<": operator.lt, ">=": operator.ge, "<=": operator.le}
 MATH = {"=": lambda a, b: b, "+": operator.add, "-": operator.sub,
         "*": operator.mul, "z/": operator.floordiv, "mod": operator.mod, "min": min, "max": max,
-        "/": lambda a, b: (a + b // 2) // b}
+        "/": lambda a, b: (a + b // 2) // b, "%*": lambda a, b: (a * b + 50) // 100}
 
 
 def forms(name, flags):
@@ -35,7 +35,7 @@ def parse(source, flags=(), name="script"):
     stack = [[]]
     active = [True]
     for line in source.splitlines():
-        code = line.partition(";")[0].strip()
+        code = re.sub(r'("[^"]*")|;.*', r'\1', line).strip()
         if code.startswith("#load-if-defined "):
             active.append(active[-1] and code.split()[1] in flags)
         elif code.startswith("#load-if-not-defined "):
@@ -45,7 +45,7 @@ def parse(source, flags=(), name="script"):
         elif code.startswith("#"):
             raise ValueError(code)
         elif active[-1]:
-            for token in re.findall(r'[()]|[^\s()]+', code):
+            for token in re.findall(r'"[^"]*"|[()]|[^\s()]+', code):
                 if token == "(":
                     stack.append([])
                 elif token == ")":
@@ -74,6 +74,8 @@ def compile_rules(entries):
     rules = []
     for form in entries:
         if form[0] == "defconst":
+            if form[1] in values and values[form[1]] != int(form[2]):
+                raise ValueError(f"Conflicting defconst: {form[1]}")
             values[form[1]] = int(form[2])
         elif form[0] == "defrule":
             arrow = form.index("=>")
@@ -92,6 +94,7 @@ class Snapshot:
         self.goals = {v: k for k, v in self.constants.items() if k.startswith(("gl-", "bf-", "rim-"))}
         self.timers = {}
         self.disabled = set()
+        self.jump_targets = {}
         self.duc = Searches(self)
         self.facts = {"population-cap": 200, "player-number": 1, "building-type-count town-center": 1,
                       "up-players-in-game ally": {"solo": 1, "duo": 2, "flank": 3, "pocket": 3}[role]}
@@ -99,6 +102,8 @@ class Snapshot:
     def value(self, token):
         if token.lstrip("-").isdigit():
             return int(token)
+        if token == "my-player-number":
+            return self.facts["player-number"]
         return self.constants.get(token, token)
 
     def timer(self, key):
@@ -107,7 +112,7 @@ class Snapshot:
         return 2 if self.now < self.timers[key] else 1
 
     def training_unit(self, escrow, source, unit):
-        if self.state.get(escrow) not in (0, 1):
+        if escrow != "0" and self.state.get(escrow) not in (0, 1):
             raise ValueError(f"Invalid training escrow goal: {escrow}")
         return self.state[unit] if source == "g:" else unit
 
@@ -129,7 +134,7 @@ class Snapshot:
                7: "stone-amount", 8: "gold-amount", 13: "soldier-count", 16: "warboat-count",
                19: "current-age", 21: "civilization", 22: "player-number", 25: "unit-type-count",
                26: "unit-type-count-total", 28: "building-type-count", 29: "building-type-count-total",
-               34: "resource-amount"}[number]
+               33: "random-number", 34: "resource-amount"}[number]
         if number in (25, 26, 28, 29, 34):
             key = self.fact_key((key, parameter))
         self.state[destination] = self.facts.get(key, self.facts.get(key.replace("-count-total", "-count"), 0))
@@ -141,26 +146,59 @@ class Snapshot:
         if op == "not":
             return not self.matches(args[0])
         if op in ("and", "or", "nand", "nor"):
-            result = (all if op in ("and", "nand") else any)(self.matches(x) for x in args)
+            operands = (self.matches(x) for x in args)
+            if self.facts.get("evaluate-both-operands"):
+                operands = list(operands)
+            result = (all if op in ("and", "nand") else any)(operands)
             return not result if op in ("nand", "nor") else result
         if op == "goal":
             return self.state[args[0]] == self.value(args[1])
         if op == "timer-triggered":
             return self.timer(args[0]) == 1
+        if "taunts" in self.facts:
+            humans = self.facts["humans"]
+            if op == "player-human" and args[0] == "any-human":
+                return bool(humans)
+            if op == "player-in-game" and args[0] == "any-human-ally":
+                return bool((humans & self.facts["allies"]) - self.facts.get("resigned", set()))
+            if op == "taunt-detected":
+                for player, number in sorted(self.facts["taunts"]):
+                    if player not in humans or number != int(args[1]):
+                        continue
+                    if args[0] == "any-human" or (args[0] == "any-human-ally" and player in self.facts["allies"]):
+                        self.taunter = player
+                        return True
+                return False
+            if op == "up-get-player-fact" and args[0].startswith("this-any-human") and self.value(args[1]) == 22:
+                self.state[args[-1]] = self.taunter
+                return True
+        if op == "up-allied-goal" and "allied-goals" in self.facts:
+            for player, goals in self.facts["allied-goals"].items():
+                if player not in self.facts["allies"]:
+                    continue
+                if args[0] == "focus-player" and player != self.state["sn-focus-player-number"]:
+                    continue
+                if self.compare(goals.get(args[1], 0), *args[2:]):
+                    if args[0] == "any-ally":
+                        self.any_ally = player
+                    return True
+            return False
         if "enemies" in self.facts and args and args[0] == "focus-player":
             focus = self.state["sn-focus-player-number"]
-            if op == "player-in-game":
-                return focus in self.facts["enemies"] or focus in self.facts.get("allies", ())
-            if op == "players-stance" and args[1] == "enemy":
+            if op in ("player-valid", "player-in-game"):
+                present = (focus == self.facts["player-number"] or focus in self.facts["enemies"]
+                           or focus in self.facts.get("allies", ()))
+                return present and (op == "player-valid" or focus not in self.facts.get("resigned", ()))
+            if op in ("players-stance", "stance-toward") and args[1] == "enemy":
                 return focus in self.facts["enemies"]
-            if op == "players-stance" and args[1] == "ally":
+            if op in ("players-stance", "stance-toward") and args[1] == "ally":
                 return focus in self.facts.get("allies", ())
         if op == "up-set-target-object":
             return self.duc.select(*args)
         if op == "up-get-fact":
             self.get_fact(*args)
             return True
-        if op in ("up-get-object-data", "up-set-target-by-id"):
+        if op in ("up-get-object-data", "up-set-target-by-id", "up-add-object-by-id"):
             return self.duc.apply(op, args, self.compare)
         if op in ("up-modify-goal", "up-modify-sn"):
             self.modify(*args)
@@ -177,6 +215,8 @@ class Snapshot:
         if op == "up-can-train":
             unit = self.training_unit(*args)
             return self.facts.get(f"can-train {unit}", False)
+        if op == "up-can-research":
+            return self.facts.get(f"can-research {self.duc.arg(*args[1:])}", False)
         if len(args) < 2 or args[-2].split(":")[-1] not in COMPARE:
             return self.facts.get(self.fact_key(expr), False)
         if op == "up-timer-status":
@@ -187,7 +227,10 @@ class Snapshot:
             left = round(dist(self.duc.point(args[0]), self.duc.point(args[1])))
         elif op == "up-path-distance":
             pt = self.duc.point(args[0])
-            left = self.facts.get("paths", {}).get(pt, 65535)
+            paths = self.facts.get("paths", {})
+            if self.duc.target is not None:
+                paths = self.duc.target.get("paths", paths)
+            left = paths.get(pt, 65535)
         elif op == "up-object-data":
             left = self.duc.field(self.duc.target, self.value(args[0]))
         elif op == "up-pending-objects":
@@ -208,41 +251,96 @@ class Snapshot:
         self.duc.orders.clear()
         self.duc.sites.clear()
         events = []
-        for i, (facts, actions) in enumerate(self.rules):
+        i = -1
+        repeats = 0
+        while i + 1 < len(self.rules):
+            i += 1
+            facts, actions = self.rules[i]
             if i in self.disabled or not all(self.matches(f) for f in facts):
                 continue
             for op, *args in actions:
                 if op == "disable-self":
                     self.disabled.add(i)
+                elif op == "up-jump-direct" and args[0] == "c:" and self.value(args[1]) in self.jump_targets:
+                    target = self.jump_targets[self.value(args[1])]
+                    if target <= i:
+                        raise ValueError(f"Expected forward fragment jump at {i}: {target}")
+                    i = target - 1
+                    break
+                elif op == "up-jump-rule":
+                    delta = self.value(args[0])
+                    if not 0 <= i + 1 + delta < len(self.rules):
+                        raise ValueError(f"Invalid relative jump at {i}: {delta}")
+                    repeats += 1
+                    if repeats > 240:
+                        raise ValueError(f"Unbounded rule loop at {i}")
+                    i += delta
+                    break
                 elif op == "enable-timer":
                     self.timers[args[0]] = now + int(args[1])
+                elif op == "up-set-timer" and args[0] == "c:":
+                    self.timers[args[1]] = now + self.duc.arg(*args[2:])
                 elif op == "disable-timer":
                     self.timers.pop(args[0], None)
                 elif op in ("set-goal", "set-strategic-number"):
                     self.state[args[0]] = self.value(args[1])
                 elif op in ("up-modify-goal", "up-modify-sn"):
                     self.modify(*args)
+                elif op == "up-modify-flag":
+                    key, kind, value = args
+                    mask = self.duc.arg(kind[:2], value)
+                    current = self.state.get(key, 0)
+                    self.state[key] = current | mask if kind.endswith("+") else current & ~mask
+                elif op == "up-reset-cost-data":
+                    first = self.value(args[0])
+                    for address in range(first, first + 4):
+                        self.state[self.goals.get(address, str(address))] = 0
+                    events.append(" ".join([op] + args))
+                elif op == "up-get-indirect-goal":
+                    address = self.duc.arg(*args[:2])
+                    self.state[args[2]] = self.state[self.goals.get(address, str(address))]
                 elif op == "up-get-fact":
                     self.get_fact(*args)
-                elif op == "up-log-data":
-                    value = self.state[args[3]]
+                elif op in ("up-log-data", "up-chat-data-to-player"):
+                    value = self.value(args[3]) if args[2] == "c:" else self.state[args[3]]
                     value = {"castle": 82, "watch-tower": 79, "palisade-wall": 72, "stone-wall": 117}.get(value, value)
                     if not isinstance(value, int):
                         raise ValueError(f"Unresolved log value: {value}")
-                    events.append(args[1].strip('"').replace("%d", str(value)))
+                    message = args[1].strip('"').replace("%d", str(value))
+                    events.append(message if op == "up-log-data" else f'chat-to-player {args[0]} "{message}"')
                 elif op == "up-get-player-fact":
-                    self.state[args[-1]] = self.facts[args[1]]
+                    if args[0] == "this-any-ally" and "allied-goals" in self.facts:
+                        if self.value(args[1]) == 22:
+                            self.state[args[-1]] = self.any_ally
+                        elif self.value(args[1]) == 36:
+                            self.state[args[-1]] = self.facts["allied-goals"][self.any_ally][args[2]]
+                        else:
+                            raise ValueError(f"Unsupported allied fact: {args}")
+                    else:
+                        self.state[args[-1]] = self.facts[args[1]]
                 elif op in ("up-find-player", "up-find-next-player") and self.value(args[1]) == 3:
+                    key = f"{op} {args[0]} {args[1]}"
+                    if key in self.facts:
+                        self.state[args[-1]] = self.facts[key]
+                        continue
                     players = sorted({self.facts["player-number"], *self.facts.get("allies", ())}
                                      if args[0] == "ally" else self.facts.get("enemies", ()))
                     current = self.state.get(args[-1], -1)
                     self.state[args[-1]] = (-1 if not players else players[-1] if op == "up-find-player" else
                                             next((p for p in players if p > current), players[0]))
                 elif op == "up-find-player":
-                    source = "attacker" if args[1] == "rr-attacker" else "closest-enemy"
+                    source = "closest-ally" if args[0] == "player_stance-ally" else "closest-enemy"
+                    if args[1] == "rr-attacker":
+                        source = "attacker"
                     self.state[args[-1]] = self.facts.get(source, -1)
                 elif op == "up-train":
                     events.append("train " + str(self.training_unit(*args)))
+                elif op == "up-tribute-to-player" and "taunts" in self.facts:
+                    target = self.state["sn-focus-player-number"] if args[0] == "focus-player" else args[0]
+                    events.append(f"tribute {target} {args[1]} {self.duc.arg(*args[2:])}")
+                elif op == "acknowledge-taunt" and "taunts" in self.facts:
+                    sender = self.state["sn-focus-player-number"] if args[0] == "focus-player" else self.taunter
+                    self.facts["taunts"].remove((sender, int(args[1])))
                 elif not self.duc.apply(op, args, self.compare):
                     if op == "acknowledge-taunt":
                         sender = args[0].removeprefix("this-")

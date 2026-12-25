@@ -1,0 +1,568 @@
+; This block runs before the host's regular pass, after the first initialization.
+(defrule
+    (up-compare-goal rim-order > 0)
+=>
+    (set-goal rim-active 1)
+    (up-log-data 0 "RI:P%d:ORDER" c: my-player-number)
+    (up-log-data 0 "RI:SEC=%d" g: timeSec)
+    (up-log-data 0 "RI:FROM=%d" g: rim-sender)
+    (up-log-data 0 "RI:COMMAND=%d" g: rim-order)
+)
+
+(defrule
+    (or (timer-triggered rim-push-timer)
+        (and (up-compare-goal rim-hold > 0) (not (player-in-game any-human-ally))))
+=>
+    (disable-timer rim-push-timer)
+    (set-goal rim-hold 0)
+    (set-goal rim-force 0)
+    (set-goal rim-enemy 0)
+    (up-reset-attack-now)
+)
+
+(defrule
+    (up-compare-goal rim-enemy > 0)
+    (up-modify-sn sn-focus-player-number g:= rim-enemy)
+    (not (and (player-in-game focus-player)
+        (and (stance-toward focus-player enemy) (players-stance focus-player enemy))))
+=>
+    (set-goal rim-enemy 0)
+    (set-goal rim-force 0)
+    (up-reset-attack-now)
+)
+
+; Validate the requested seat before replacing a previous, still valid target.
+(defrule
+    (up-compare-goal rim-picked > 0)
+    (up-modify-sn sn-focus-player-number g:= rim-picked)
+    (player-valid focus-player)
+    (player-in-game focus-player)
+    (stance-toward focus-player enemy)
+    (players-stance focus-player enemy)
+=>
+    (up-modify-goal rim-enemy g:= rim-picked)
+    (up-modify-sn 339 g:= rim-picked)
+    (up-modify-sn sn-target-player-number g:= rim-picked)
+    (up-modify-sn sn-focus-player-number g:= rim-sender)
+    (up-chat-data-to-player focus-player "RI:attack-P%d" g: rim-picked)
+    (set-goal rim-picked 0)
+    (set-goal rim-hold 0)
+    (set-goal rim-move 0)
+    (up-modify-goal rim-force c:= 65536)
+    (enable-timer rim-push-timer 120)
+    (attack-now)
+)
+
+(defrule
+    (up-compare-goal rim-picked > 0)
+=>
+    (up-modify-sn sn-focus-player-number g:= rim-sender)
+    (up-chat-data-to-player focus-player "RI:not-an-enemy-P%d" g: rim-picked)
+)
+
+(defrule
+    (goal rim-order 46)
+    (up-modify-sn sn-focus-player-number g:= rim-sender)
+    (up-set-target-object search-local c: 0)
+=>
+    (up-get-point position-curr-object rim-army-x)
+    (up-send-flare rim-army-x)
+    (set-goal rim-send 1)
+)
+
+(defrule
+    (goal rim-order 46)
+    (goal rim-send 0)
+=>
+    (up-chat-data-to-player focus-player "RI:P%d:no-army" c: my-player-number)
+)
+
+; A recurring gift never borrows a different requester's focus or vice versa.
+(defrule
+    (up-compare-goal rim-donor > 0)
+    (up-modify-sn sn-focus-player-number g:= rim-donor)
+    (not (and (player-in-game focus-player)
+        (and (stance-toward focus-player ally) (players-stance focus-player ally))))
+=>
+    (set-goal rim-donor 0)
+)
+
+(defrule
+    (up-compare-goal rim-give > 0)
+=>
+    (up-modify-sn sn-focus-player-number g:= rim-sender)
+)
+
+(defrule
+    (up-compare-goal rim-donor > 0)
+    (or (goal rim-order 0) (goal rim-order 58))
+    (not (taunt-detected any-human-ally 59))
+    (up-timer-status rim-gift-timer != timer-running)
+=>
+    (up-modify-sn sn-focus-player-number g:= rim-donor)
+    (set-goal rim-give 58)
+    (set-goal rim-balance 0)
+    (enable-timer rim-gift-timer 30)
+)
+
+; @tributes
+
+(defrule
+    (up-compare-goal rim-give > 0)
+    (goal rim-send 1)
+=>
+    (up-log-data 0 "RI:GIFT=%d" g: rim-give)
+)
+
+(defrule
+    (up-compare-goal rim-give > 0)
+    (up-compare-goal rim-order > 0)
+    (goal rim-send 0)
+=>
+    (up-chat-data-to-player focus-player "RI:P%d:need-market-or-stock" c: my-player-number)
+)
+
+; Only a fresh flare from the person who gave this order can complete it.
+(defrule
+    (up-compare-goal rim-ping > 0)
+    (up-modify-sn sn-focus-player-number g:= rim-marker)
+    (not (and (player-in-game focus-player)
+        (and (stance-toward focus-player ally) (players-stance focus-player ally))))
+=>
+    (set-goal rim-ping 0)
+)
+
+(defrule
+    (up-compare-goal rim-ping > 0)
+    (timer-triggered rim-mark-timer)
+=>
+    (up-chat-data-to-player focus-player "RI:expired-%d" g: rim-ping)
+    (set-goal rim-ping 0)
+)
+
+(defrule
+    (up-compare-goal rim-ping > 0)
+=>
+    (up-find-player-flare focus-player rim-ping-x)
+)
+
+(defrule
+    (up-compare-goal rim-ping > 0)
+    (up-compare-goal rim-ping-x < 0)
+=>
+    (set-goal rim-old-x -1)
+)
+
+(defrule
+    (up-compare-goal rim-ping > 0)
+    (up-compare-goal rim-ping-x >= 0)
+    (up-compare-goal rim-ping-y >= 0)
+    (or (up-compare-goal rim-old-x < 0) (up-point-distance rim-ping-x rim-old-x > 0))
+=>
+    (set-goal rim-place 1)
+    (up-copy-point rim-old-x rim-ping-x)
+    (up-full-reset-search)
+    (up-set-target-point rim-ping-x)
+)
+
+(defrule
+    (goal rim-place 1)
+    (goal rim-ping 47)
+=>
+    (up-copy-point rim-move-x rim-ping-x)
+    (up-modify-goal rim-partner g:= rim-marker)
+    (set-goal rim-move 47)
+    (set-goal rim-hold 0)
+    (up-modify-goal rim-force c:= 65536)
+    (enable-timer rim-push-timer 120)
+    (enable-timer rim-order-timer 60)
+    (disable-timer rim-move-timer)
+    (set-goal rim-ping 0)
+    (set-goal rim-place 0)
+)
+
+(defrule
+    (goal rim-place 1)
+    (up-compare-goal rim-structure > 0)
+    (up-compare-goal rim-first-x < 0)
+=>
+    (up-copy-point rim-first-x rim-ping-x)
+)
+
+(defrule
+    (goal rim-place 1)
+    (goal rim-ping 54)
+    (up-point-distance rim-first-x rim-ping-x == 0)
+=>
+    (set-goal rim-place 0)
+    (up-chat-data-to-player focus-player "RI:P%d:mark-other-end" c: my-player-number)
+)
+
+(defrule
+    (goal rim-place 1)
+    (up-compare-goal rim-structure > 0)
+    (up-point-explored rim-first-x != 0)
+    (up-point-explored rim-ping-x != 0)
+    (up-can-build-line _true_ rim-first-x g: rim-structure)
+    (up-can-build-line _true_ rim-ping-x g: rim-structure)
+=>
+    (up-build-line rim-first-x rim-ping-x g: rim-structure)
+    (set-goal rim-place 2)
+)
+
+; Restrict deletion to one owned object on the marked tile. Never delete
+; the last TC, the relic courier or a unit assigned to a dedicated group.
+(defrule
+    (goal rim-place 1)
+    (goal rim-ping 69)
+    (up-point-explored rim-ping-x == 15)
+=>
+    (up-filter-distance c: -1 c: 1)
+    (up-find-local c: -1 c: 40)
+    (up-filter-status c: 0 c: 0)
+    (up-find-status-local c: -1 c: 40)
+    (up-remove-objects search-local 1 == 274)
+    (up-remove-objects search-local 0 g:== rim-courier)
+    (up-remove-objects search-local 73 >= rim-battery)
+    (up-remove-objects search-local 17 > 0)
+    (up-remove-objects search-local 8 g:!= rim-ping-x)
+    (up-remove-objects search-local 9 g:!= rim-ping-y)
+    (up-remove-objects search-local -1 >= 1)
+)
+
+(defrule
+    (goal rim-place 1)
+    (goal rim-ping 69)
+    (up-point-explored rim-ping-x == 15)
+    (up-set-target-object search-local c: 0)
+    (up-object-data 20 == my-player-number)
+    (or (building-type-count town-center >= 2)
+        (and (up-object-data 1 != town-center) (up-object-data 1 != town-center-foundation)))
+=>
+    (up-target-point rim-ping-x action-delete -1 -1)
+    (set-goal rim-place 2)
+)
+
+(defrule
+    (goal rim-place 1)
+    (goal rim-ping 103)
+    (up-point-explored rim-ping-x == 15)
+    (up-point-contains rim-ping-x c: 915)
+=>
+    (up-filter-distance c: 3 c: 24)
+    (up-find-local c: mangonel-line c: 40)
+    (up-remove-objects search-local 17 > 0)
+    (up-remove-objects search-local 73 >= rim-battery)
+    (up-remove-objects search-local 82 == 280)
+    (up-clean-search search-local 44 1)
+    (up-remove-objects search-local -1 >= 1)
+)
+
+(defrule
+    (goal rim-place 1)
+    (goal rim-ping 103)
+    (up-set-target-object search-local c: 0)
+    (or (up-object-data 82 == onager) (up-object-data 82 == siege-onager))
+=>
+    (up-target-point rim-ping-x action-attack-ground -1 -1)
+    (set-goal rim-place 2)
+)
+
+(defrule
+    (goal rim-place 1)
+=>
+    (up-chat-data-to-player focus-player "RI:cannot-execute-%d" g: rim-ping)
+    (set-goal rim-ping 0)
+)
+
+(defrule
+    (goal rim-place 2)
+=>
+    (up-chat-data-to-player focus-player "RI:issued-%d" g: rim-ping)
+    (set-goal rim-ping 0)
+)
+
+; Keep a follow request tied to its ally. A retreat has no external target.
+(defrule
+    (up-compare-goal rim-move > 0)
+    (or (timer-triggered rim-order-timer)
+        (and (not (goal rim-move 45)) (and (up-modify-sn sn-focus-player-number g:= rim-partner)
+             (not (and (player-in-game focus-player)
+                (and (stance-toward focus-player ally) (players-stance focus-player ally)))))))
+=>
+    (set-goal rim-move 0)
+)
+
+(defrule
+    (up-compare-goal rim-move > 0)
+    (up-timer-status rim-move-timer != timer-running)
+=>
+    (set-goal rim-march 1)
+    (enable-timer rim-move-timer 12)
+    (up-full-reset-search)
+)
+
+(defrule
+    (goal rim-march 1)
+    (goal rim-move 45)
+=>
+    (up-get-point position-self rim-move-x)
+)
+
+(defrule
+    (goal rim-march 1)
+    (not (or (goal rim-move 45) (goal rim-move 47)))
+=>
+    (up-modify-sn sn-focus-player-number g:= rim-partner)
+    (up-get-point position-focus-player rim-move-x)
+    (up-find-remote c: town-center c: 8)
+    (up-find-remote c: castle c: 8)
+    (up-clean-search search-remote 35 2)
+)
+
+(defrule
+    (goal rim-march 1)
+    (goal rim-move 51)
+=>
+    (up-full-reset-search)
+    (up-filter-include 4 -1 -1 -1)
+    (up-find-remote c: -1 c: 40)
+    (up-remove-objects search-remote 17 > 0)
+    (up-remove-objects search-remote 5 == 605)
+    (set-goal rim-move-x -1)
+)
+
+(defrule
+    (goal rim-march 1)
+    (up-set-target-object search-remote c: 0)
+=>
+    (up-get-point position-curr-object rim-move-x)
+)
+
+(defrule
+    (goal rim-march 1)
+    (up-compare-goal rim-move-x >= 0)
+    (goal rim-move 18)
+=>
+    (up-full-reset-search)
+    (up-set-target-point rim-move-x)
+    (up-find-local c: monk c: 40)
+    (up-remove-objects search-local 0 g:== rim-courier)
+    (up-remove-objects search-local 17 > 0)
+    (up-remove-objects search-local 73 >= 7)
+    (up-remove-objects search-local 5 == 603)
+    (up-remove-objects search-local 5 == 604)
+    (up-remove-objects search-local 5 == 631)
+    (up-clean-search search-local 44 1)
+    (up-remove-objects search-local -1 >= 1)
+    (set-goal rim-march 2)
+)
+
+(defrule
+    (goal rim-march 1)
+    (up-compare-goal rim-move-x >= 0)
+    (or (goal rim-move 45) (not (town-under-attack)))
+=>
+    (up-full-reset-search)
+    (up-set-target-point rim-move-x)
+    (up-filter-include 4 -1 -1 -1)
+    (up-filter-distance c: 5 c: -1)
+    (up-find-local c: -1 c: 240)
+    (up-remove-objects search-local 17 > 0)
+    (up-remove-objects search-local 73 >= rim-battery)
+    (up-remove-objects search-local 5 == 605)
+    (up-remove-objects search-local 2 == 922)
+    (up-remove-objects search-local 2 == 954)
+    (up-remove-objects search-local 81 == 1744)
+    (up-clean-search search-local 44 1)
+    (set-goal rim-march 2)
+)
+
+(defrule
+    (goal rim-march 2)
+    (or (goal rim-move 18) (goal rim-move 45))
+    (up-set-target-object search-local c: 0)
+=>
+    (up-target-point rim-move-x action-move -1 1)
+    (set-goal rim-move 0)
+    (set-goal rim-march 0)
+)
+
+(defrule
+    (goal rim-march 2)
+    (up-set-target-object search-local c: 0)
+=>
+    (up-remove-objects search-local -1 >= 40)
+    (up-target-point rim-move-x action-attack-move -1 1)
+    (up-log-data 0 "RI:MARCH=%d" g: rim-move)
+)
+
+; Limit disposal to one surplus unit per request at the population cap.
+(defrule
+    (goal rim-prune 70)
+    (up-get-fact 1 0 rim-report)
+    (population g:>= rim-report)
+    (unit-type-count villager g:> rim-amount)
+    (unit-type-count villager > 20)
+=>
+    (delete-unit villager)
+)
+
+(defrule
+    (goal rim-prune 71)
+    (up-get-fact 1 0 rim-report)
+    (population g:>= rim-report)
+    (warboat-count > 10)
+=>
+    (up-full-reset-search)
+    (up-find-local c: class-warship c: 1)
+    (up-target-point vec26 action-delete -1 -1)
+)
+
+(defrule
+    (goal rim-prune 147)
+    (building-type-count market > 1)
+=>
+    (delete-building market)
+)
+
+(defrule
+    (goal rim-vils 1)
+    (up-timer-status rim-vil-timer != timer-running)
+    (up-pending-objects c: villager < 1)
+    (up-can-train 0 c: villager)
+=>
+    (up-train 0 c: villager)
+    (enable-timer rim-vil-timer 15)
+)
+
+(defrule
+    (goal rim-wonder 1)
+    (building-type-count-total wonder == 0)
+    (can-build wonder)
+=>
+    (build wonder)
+    (set-goal rim-wonder 0)
+)
+
+(defrule
+    (goal rim-wall-town 1)
+    (up-timer-status rim-order-wall-timer != timer-running)
+    (can-build-wall 1 palisade-wall)
+=>
+    (build-wall 1 palisade-wall)
+    (enable-timer rim-order-wall-timer 30)
+)
+
+; The requested composition adds priority orders, not free units or techs.
+(defrule
+    (or (timer-triggered rim-plan-timer) (and (goal rim-navy -1) (goal rim-school dock)))
+=>
+    (up-reset-cost-data rim-plan)
+    (up-reset-cost-data rim-choice-1)
+    (disable-timer rim-plan-timer)
+)
+
+(defrule
+    (or (up-compare-goal rim-plan > 0) (goal rim-counter 1))
+    (up-timer-status rim-production-timer != timer-running)
+=>
+    (enable-timer rim-production-timer 8)
+    (set-goal rim-train 1)
+    (up-modify-goal rim-standard g:= rim-primary)
+    (set-goal rim-scan rim-choice-1)
+)
+
+(defrule
+    (goal rim-train 1)
+    (up-compare-goal rim-school > 0)
+    (up-object-type-count-total g: rim-school == 0)
+    (up-can-build _true_ g: rim-school)
+=>
+    (up-build place-normal _true_ g: rim-school)
+)
+
+(defrule
+    (goal rim-train 1)
+    (or (goal rim-plan 91) (goal rim-plan 93))
+    (building-type-count-total siege-workshop == 0)
+    (can-build siege-workshop)
+=>
+    (build siege-workshop)
+)
+
+(defrule
+    (goal rim-train 1)
+    (goal rim-plan 83)
+    (up-compare-goal vec26_x >= 0)
+    (up-point-explored vec26 == 15)
+    (up-pending-objects c: watch-tower == 0)
+    (up-can-build-line _true_ vec26 c: watch-tower)
+=>
+    (up-build-line vec26 vec26 c: watch-tower)
+)
+
+; Check the upgrade chain (or the unique ship list) in order. Neither
+; branch writes a choice as a side effect of a logical operator.
+(defrule
+    (goal rim-train 1)
+=>
+    (up-get-indirect-goal g: rim-scan rim-upgrade)
+)
+
+(defrule
+    (goal rim-train 1)
+    (goal rim-plan 102)
+    (up-compare-goal rim-upgrade != 0)
+    (up-can-train 0 g: rim-upgrade)
+=>
+    (up-modify-goal rim-standard g:= rim-upgrade)
+    (set-goal rim-scan rim-choice-6)
+)
+
+(defrule
+    (goal rim-train 1)
+    (not (goal rim-plan 102))
+    (up-compare-goal rim-upgrade > 0)
+    (up-can-research 0 g: rim-upgrade)
+=>
+    (up-research 0 g: rim-upgrade)
+    (set-goal rim-scan rim-choice-6)
+)
+
+(defrule
+    (goal rim-train 1)
+    (up-compare-goal rim-upgrade != 0)
+    (up-compare-goal rim-scan < rim-choice-6)
+=>
+    (up-modify-goal rim-scan c:+ 1)
+    (up-jump-rule -4)
+)
+
+; @counters
+
+(defrule
+    (up-compare-goal rim-train > 0)
+    (up-compare-goal rim-standard != 0)
+    (up-can-train 0 g: rim-standard)
+=>
+    (up-train 0 g: rim-standard)
+)
+
+(defrule
+    (up-compare-goal rim-train > 0)
+    (up-compare-goal rim-secondary != 0)
+    (up-compare-goal rim-secondary g:!= rim-standard)
+    (up-can-train 0 g: rim-secondary)
+=>
+    (up-train 0 g: rim-secondary)
+)
+
+(defrule
+    (true)
+=>
+    (up-modify-sn sn-focus-player-number g:= rim-chat-focus)
+    (up-full-reset-search)
+    (up-set-precise-target-point vec22)
+    (up-jump-direct c: _fcn_script_body_)
+)

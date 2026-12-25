@@ -1,11 +1,12 @@
-; AI resource commands work even without lobby cheats. Require both the
-; single-player setting and an explicit message from the human in slot 1.
-#load-if-not-defined UP-MULTIPLAYER-GAME
+; DE resolves identifiers even in rules skipped by a load-if block.
 (defconst rim-mode 785)
 (defconst rim-switch 786)
 (defconst rim-grant 787)
 (defconst rim-grant-timer 94)
 
+; AI resource commands work even without lobby cheats. Require both the
+; single-player setting and an explicit message from the human in slot 1.
+#load-if-not-defined UP-MULTIPLAYER-GAME
 (defrule
     (true)
 =>

@@ -1,0 +1,359 @@
+; Share the field pulse, not the siege assignment. A right-click on the
+; shooter follows it; moving to its last coordinates just invites kiting.
+(defconst rim-shooter 851)
+(defconst rim-victim 852)
+(defconst rim-aim-x 853)
+(defconst rim-aim-y 854)
+(defconst rim-origin-x 855)
+(defconst rim-origin-y 856)
+(defconst rim-contact-x 857)
+(defconst rim-contact-y 858)
+(defconst rim-detour 860)
+(defconst rim-opposition 868)
+(defconst rim-pikes 869)
+(defconst rim-safe-range 870)
+(defconst rim-seen-x 871)
+(defconst rim-seen-y 872)
+(defconst rim-exit-x 873)
+(defconst rim-exit-y 874)
+(defconst rim-chase-timer 55)
+(defconst rim-hold-log-timer 60)
+
+(defrule
+    (goal rim-pulse 1)
+    (up-compare-goal rim-hold == 0)
+    (up-compare-goal rim-raid-state == 0)
+    (goal rim-quarry -1)
+    (up-timer-status rim-rest-timer != timer-running)
+=>
+    (up-modify-goal rim-shooter g:= rim-watch)
+    (set-goal rim-charge 1)
+)
+
+(defrule
+    (goal rim-pulse 1)
+    (up-compare-goal rim-hold == 0)
+    (or (goal rim-charge 1)
+        (and (up-compare-goal rim-quarry >= 0) (up-timer-status rim-chase-timer == timer-running)))
+    (up-compare-goal rim-shooter >= 1)
+    (up-compare-goal rim-shooter <= 8)
+    (or (goal rim-alert 0) (not (enemy-buildings-in-town)))
+=>
+    (up-modify-sn sn-focus-player-number g:= rim-shooter)
+    (set-goal rim-charge 2)
+)
+
+(defrule
+    (goal rim-charge 2)
+    (player-valid focus-player)
+    (player-in-game focus-player)
+    (stance-toward focus-player enemy)
+    (players-stance focus-player enemy)
+=>
+    (up-full-reset-search)
+    (up-filter-include 4 -1 -1 -1)
+    (up-find-remote c: archery-class c: 40)
+    (up-find-remote c: cavalry-archer-class c: 40)
+    (up-find-remote c: 944 c: 24)
+    (up-find-remote c: 913 c: 16)
+    (up-find-remote c: -1 c: 40)
+    (up-remove-objects search-remote object-data-range < 10)
+    (up-remove-objects search-remote 13 <= 0)
+    (up-remove-objects search-remote 2 == 922)
+    (up-remove-objects search-remote 2 == 951)
+    (up-remove-objects search-remote object-data-garrisoned > 0)
+    (up-remove-objects search-remote object-data-hitpoints <= 0)
+    (up-clean-search search-remote -1 0)
+    (up-clean-search search-remote 13 2)
+    (up-get-search-state rim-local)
+    (set-goal rim-charge 3)
+)
+
+(defrule
+    (goal rim-charge 3)
+    (up-compare-goal rim-quarry >= 0)
+=>
+    (up-remove-objects search-remote 0 g:!= rim-quarry)
+    (up-get-search-state rim-local)
+)
+
+(defrule
+    (goal rim-charge 3)
+    (up-compare-goal rim-remote > 0)
+    (up-modify-goal rim-slot g:= rim-round)
+    (up-modify-goal rim-slot g:mod rim-remote)
+    (up-set-target-object search-remote g: rim-slot)
+=>
+    (up-get-object-data 0 rim-victim)
+    (up-get-point position-object rim-aim-x)
+    (set-goal rim-charge 4)
+)
+
+; Remote search can remember a mobile unit for five seconds after loss
+; of sight. Don't follow it through fog, under a castle or into a pike mass.
+(defrule
+    (goal rim-charge 4)
+    (up-point-explored rim-aim-x == 15)
+    (or (goal rim-quarry -1) (up-point-distance rim-aim-x rim-contact-x <= 12))
+    (or (up-point-distance rim-aim-x rim-home-x <= 18) (goal rim-alert 0))
+=>
+    (up-get-object-data object-data-range rim-safe-range)
+    (up-modify-goal rim-safe-range c:+ 3)
+    (up-copy-point rim-seen-x rim-aim-x)
+    (up-full-reset-search)
+    (up-set-target-point rim-aim-x)
+    (set-strategic-number sn-focus-player-number 1)
+    (set-goal rim-opposition 1)
+    (set-goal rim-pikes 0)
+    (set-goal rim-remote 0)
+    (set-goal rim-charge 5)
+)
+
+; Count the shooter once and include its escorts, even those of another
+; player. The spear veto is independent of the overall force comparison.
+(defrule
+    (goal rim-charge 5)
+    (player-valid focus-player)
+    (player-in-game focus-player)
+    (stance-toward focus-player enemy)
+=>
+    (up-reset-search 0 0 1 1)
+    (up-filter-include 4 -1 -1 -1)
+    (up-filter-distance c: -1 c: 6)
+    (up-find-remote c: spearman-line c: 3)
+    (up-remove-objects search-remote object-data-garrisoned > 0)
+    (up-get-search-state rim-local)
+    (up-modify-goal rim-pikes g:+ rim-remote)
+    (up-reset-search 0 0 1 1)
+    (up-filter-distance c: -1 c: 9)
+    (up-find-remote c: -1 c: 12)
+    (up-remove-objects search-remote 0 g:== rim-victim)
+    (up-remove-objects search-remote 2 == 922)
+    (up-remove-objects search-remote object-data-garrisoned > 0)
+    (up-get-search-state rim-local)
+    (up-modify-goal rim-opposition g:+ rim-remote)
+    (up-filter-include -1 -1 -1 -1)
+    (up-filter-distance c: -1 c: 11)
+    (up-reset-search 0 0 1 1)
+    (up-find-remote c: castle c: 1)
+    (up-find-remote c: 952 c: 1)
+    (up-find-remote c: town-center c: 1)
+    (up-find-remote c: 1665 c: 1)
+    (up-find-remote c: 1806 c: 1)
+    (up-remove-objects search-remote 19 != 2)
+    (up-get-search-state rim-local)
+)
+
+(defrule
+    (goal rim-charge 5)
+    (goal rim-remote 0)
+    (up-compare-sn sn-focus-player-number < 8)
+=>
+    (up-modify-sn sn-focus-player-number c:+ 1)
+    (up-jump-rule -2)
+)
+
+(defrule
+    (goal rim-charge 5)
+    (goal rim-remote 0)
+    (up-compare-goal rim-pikes < 3)
+=>
+    (up-modify-sn sn-focus-player-number g:= rim-shooter)
+    (set-goal rim-charge 6)
+)
+
+; Current stats include technology and civilization bonuses. A fast
+; archer, slow tank or siege elephant must not fill a shock cavalry slot.
+(defrule
+    (goal rim-charge 6)
+    (goal rim-quarry -1)
+=>
+    (up-filter-distance c: -1 c: 18)
+    (up-find-local c: cavalry-class c: 24)
+    (up-find-local c: 947 c: 16)
+    (up-find-local c: infantry-class c: 32)
+    (up-find-local c: 957 c: 12)
+    (up-remove-objects search-local 13 < 110)
+    (up-remove-objects search-local 27 < 3)
+    (up-remove-objects search-local object-data-range > 1)
+    (up-remove-objects search-local object-data-hitpoints < 30)
+    (up-remove-objects search-local 73 >= 7)
+    (up-remove-objects search-local 5 == 605)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-clean-search search-local -1 0)
+    (up-clean-search search-local 13 2)
+    (up-remove-objects search-local -1 >= 10)
+    (up-clean-search search-local 27 2)
+    (up-remove-objects search-local -1 >= 6)
+    (set-goal rim-charge 7)
+)
+
+(defrule
+    (goal rim-charge 6)
+    (up-compare-goal rim-quarry >= 0)
+=>
+    (up-set-group search-local c: rim-riders)
+    (up-remove-objects search-local 20 g:!= rim-seat)
+    (up-remove-objects search-local 73 != rim-riders)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-remove-objects search-local 44 > 21)
+    (set-goal rim-charge 7)
+)
+
+(defrule
+    (goal rim-charge 7)
+=>
+    (up-clean-search search-local 44 1)
+    (up-get-search-state rim-local)
+    (up-reset-search 0 0 1 1)
+)
+
+(defrule
+    (goal rim-charge 7)
+    (up-compare-goal rim-local >= 2)
+    (up-compare-goal rim-opposition g:> rim-local)
+    (up-timer-status rim-hold-log-timer != timer-running)
+=>
+    (enable-timer rim-hold-log-timer 23)
+    (up-log-data 0 "RI:P%d:CHARGEHOLD" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:VICTIM=%d" g: rim-victim)
+    (up-log-data 0 "RI:GROUP=%d" g: rim-local)
+    (up-log-data 0 "RI:ENEMY=%d" g: rim-opposition)
+)
+
+(defrule
+    (goal rim-charge 7)
+    (up-compare-goal rim-local >= 2)
+    (up-compare-goal rim-opposition g:<= rim-local)
+    (up-set-target-object search-local c: 0)
+    (up-get-object-data 44 rim-distance)
+    (up-modify-goal rim-detour g:= rim-distance)
+    (up-modify-goal rim-detour c:+ 5)
+    (or (up-compare-goal rim-distance <= 1) (up-path-distance rim-aim-x 1 g:<= rim-detour))
+=>
+    (set-goal rim-charge 9)
+)
+
+(defrule
+    (goal rim-charge 9)
+    (goal rim-quarry -1)
+=>
+    (up-get-point position-object rim-origin-x)
+)
+
+(defrule
+    (goal rim-charge 9)
+    (up-compare-goal rim-quarry >= 0)
+=>
+    (up-remove-objects search-local 49 != 1)
+    (up-remove-objects search-local 23 g:== rim-quarry)
+    (up-get-search-state rim-local)
+)
+
+(defrule
+    (goal rim-charge 9)
+    (up-add-object-by-id search-remote g: rim-victim)
+    (up-set-target-object search-remote c: 0)
+    (up-object-data 20 g:== rim-shooter)
+=>
+    (set-goal rim-charge 10)
+)
+
+(defrule
+    (goal rim-charge 10)
+    (goal rim-quarry -1)
+=>
+    (up-copy-point rim-contact-x rim-aim-x)
+    (up-create-group 0 0 c: rim-riders)
+    (up-modify-group-flag 1 c: rim-riders)
+    (up-modify-goal rim-quarry g:= rim-victim)
+    (enable-timer rim-chase-timer 18)
+    (up-log-data 0 "RI:P%d:CHARGE" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:TARGET=%d" g: rim-shooter)
+    (up-log-data 0 "RI:VICTIM=%d" g: rim-quarry)
+    (up-log-data 0 "RI:GROUP=%d" g: rim-local)
+    (up-log-data 0 "RI:ENEMY=%d" g: rim-opposition)
+)
+
+(defrule
+    (goal rim-charge 10)
+    (up-compare-goal rim-local > 0)
+=>
+    (up-target-objects 1 action-default -1 0)
+)
+
+(defrule
+    (goal rim-pulse 1)
+    (up-compare-goal rim-quarry >= 0)
+    (not (goal rim-charge 10))
+=>
+    (up-full-reset-search)
+    (up-set-group search-local c: rim-riders)
+    (up-remove-objects search-local 20 g:!= rim-seat)
+    (up-remove-objects search-local 73 != rim-riders)
+    (up-create-group 0 0 c: rim-riders)
+    (up-modify-group-flag 0 c: rim-riders)
+    (up-reset-group c: rim-riders)
+    (up-remove-objects search-local object-data-garrisoned > 0)
+    (up-get-search-state rim-local)
+    (up-copy-point rim-exit-x rim-seen-x)
+    (up-lerp-tiles rim-exit-x vec26 g: rim-safe-range)
+    (up-bound-point rim-exit-x rim-exit-x)
+    (set-goal rim-quarry -1)
+    (set-goal rim-charge 11)
+    (enable-timer rim-rest-timer 10)
+    (up-log-data 0 "RI:P%d:CHARGEBACK" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+)
+
+; The old starting point may still be under fire. Fall back toward the
+; main force only when the landing tile is visible and directly reachable.
+(defrule
+    (goal rim-charge 11)
+    (up-compare-goal rim-local > 0)
+    (up-point-distance rim-origin-x rim-seen-x g:< rim-safe-range)
+    (up-point-distance vec26 rim-seen-x g:>= rim-safe-range)
+    (up-point-distance rim-exit-x rim-seen-x g:>= rim-safe-range)
+    (up-point-explored rim-exit-x == 15)
+    (up-set-target-object search-local c: 0)
+    (up-path-distance rim-exit-x 1 <= 22)
+=>
+    (up-copy-point rim-origin-x rim-exit-x)
+)
+
+(defrule
+    (goal rim-charge 11)
+    (up-compare-goal rim-local > 0)
+=>
+    (up-target-point rim-origin-x 1 -1 1)
+)
+
+(defrule
+    (goal rim-pulse 1)
+    (goal rim-home-scan 2)
+=>
+    (set-strategic-number sn-disable-defend-groups 0)
+)
+
+(defrule
+    (goal rim-pulse 1)
+=>
+    (up-modify-goal rim-last-foe g:= rim-watch)
+    (up-modify-sn sn-focus-player-number g:= rim-focus)
+    (set-goal rim-relief 0)
+    (set-goal rim-breach 0)
+    (set-goal rim-stop 0)
+    (set-goal rim-charge 0)
+    (set-goal rim-pulse 0)
+)
+
+; Rule 9735 leaves this exact placement point for Immortal's next pass.
+(defrule
+    (or (goal rim-touch 1) (or (map-type 12) (map-type 196)))
+=>
+    (up-full-reset-search)
+    (up-set-precise-target-point vec22)
+    (set-goal rim-touch 0)
+)
