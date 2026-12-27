@@ -1,13 +1,17 @@
 """Build a local, standalone AI from the user's unmodified Immortal v0.10f."""
 
+import argparse
 import hashlib
+from io import BytesIO
 import json
 from pathlib import Path
 import re
+from zipfile import ZipFile
 
 if __package__:
-    from . import orders
+    from . import civs, orders
 else:
+    import civs
     import orders
 
 
@@ -20,27 +24,21 @@ NAME = "RelentlessImmortal"
 VERSION = "0.0.2"
 DISPLAY_NAME = f"{NAME} {VERSION}"
 OUTPUT = RESOURCES / NAME
+RELEASE_13 = HERE.parent / "RelentlessImmortal-0.0.2-civs.zip"
+RELEASE_13_SHA256 = "a1a51254106d3b7cabb39bebdd2de998ec46483853180e8e7c94cf3fdaed6b3f"
 RULE = re.compile(r"(?m)^\t; Rule #(\d+)\n")
 JUMPS = re.compile(r"\((?:up-jump-(?:direct|rule)|up-modify-goal ___ra\d+___) [^)]+\)")
 
-# Alias only our own capabilities, never the opponent's units, the shared
-# object table, or the original single-purpose camp demolition routines.
-INCA = {
-    "mill": 2556, "lumber-camp": 2556, "mining-camp": 2556,
-    "militia": 2550, "eagle-scout": 2550, "militia-line": -301, "eagle-scout-line": -301,
-    "ri-man-at-arms": 1402, "ri-long-swordsman": 1351, "ri-two-handed-swordsman": 1352,
-    "ri-eagle-warrior": 1351, "ri-elite-eagle-warrior": 1352,
-}
+# Local capabilities only: never substitute the observer's units for an enemy's.
 LOCAL = re.compile(
     r"\((?:up-(?:find-(?:status-)?local|pending-objects|pending-placement|reset-placement|"
     r"can-build|build|add-object-cost|train|can-train|research-status|get-fact|"
+    r"train-site-ready|compare-const|get-object-type-data|"
     r"modify-goal \w+ c:=|modify-sn (?:170|171) c:=)|building-type-count(?:-total)?) [^()\"\n]*\)"
 )
-TOKEN = re.compile(r"(?<![\w-])(?:" + "|".join(INCA) + r")(?![\w-])")
+TOKEN = re.compile(r"(?<![\w-])(?:" + "|".join(sorted(civs.REPLACEMENTS)) + r")(?![\w-])")
 DRIVE_PREY = {3605, 8485, 8503, 8910, 9032}
 QUICK_WALL = {5656, 5657, 5673, 5674, 5675, 5676, 6095}
-CIV_VALUES = {"rim-farm-base": (-3, 4), "rim-tc-extra": (9, 2), "rim-density": (1, 0),
-              "rim-drop-price": (125, 100)}
 MODULES = ("economy", "forest", "relics", "breach", "charge", "handicap")
 RAID_ENTRY = 4911
 RAID_END = 4953
@@ -61,7 +59,10 @@ HOOKS = {"rim-neighbors": 730, "rim-kinds": 732, "rim-hunt-local": 734,
          "rim-expand-x": 932, "rim-expand-y": 933, "rim-quick-x": 934, "rim-quick-y": 935,
          "rim-tc-delay": 936, "rim-wild-victim": 938,
          "rim-expand-until": 939, "rim-older-until": 940, "rim-map-x": 941, "rim-map-y": 942,
-         "rim-quick-timer": 80, "rim-food-timer": 97,
+         "rim-market-orders": 943, "rim-market-side": 944,
+         "rim-observed": 945, "rim-field-slots": 946, "rim-wet-count": 947,
+         "rim-herders": 948, "rim-pasture-after": 949, "rim-extra": 950,
+         "rim-quick-timer": 80, "rim-market-timer": 97, "rim-direction-timer": 100,
          "rim-quarry": 822, "rim-alert": 862, "rim-riders": 18, "rim-breach-timer": 87, "rim-rest-timer": 56}
 BATTLE_SELECTORS = {
     1115: "(up-create-group 0 0 c: 8)",  # Common clustering entry.
@@ -71,13 +72,10 @@ BATTLE_SELECTORS = {
 
 
 def aliases(constants):
-    lines = [f"(defconst {key} {value})" for key, value in (HOOKS | orders.GOALS).items()]
+    lines = [f"(defconst {key} {value})" for key, value in HOOKS.items()]
+    lines.extend(civs.aliases(constants))
+    lines.extend(f"(defconst {key} {value})" for key, value in orders.GOALS.items())
     lines.append(RAID.read_text("ascii").partition("(defrule")[0].rstrip())
-    for index, (condition, values) in enumerate((("defined", INCA), ("not-defined", constants))):
-        lines.append(f"#load-if-{condition} INCAN-CIV")
-        lines.extend(f"(defconst rim-{key} {values[key]})" for key in INCA)
-        lines.extend(f"(defconst {key} {pair[index]})" for key, pair in CIV_VALUES.items())
-        lines.append("#end-if")
     return "\n".join(lines) + "\n"
 
 
@@ -96,18 +94,18 @@ def dropsite_budget(number, text):
                       "(or (up-compare-goal var789 != 2556) (up-compare-goal rim-budgeted == 0))",
                       "(or (up-compare-goal var789 != 2556) (up-modify-goal rim-budgeted c:= 1))")
     if number in (695, 753, 6401, 6765):
-        text = before(text, "=>", "(or (not (civ-selected incan)) (up-compare-goal rim-budgeted == 0))")
+        text = before(text, "=>", "(or (up-compare-const rim-mill != 2556) (up-compare-goal rim-budgeted == 0))")
         return before(text, "(up-setup-cost-data _false vec412)", "(set-goal rim-budgeted 1)")
     if number == 6426:
         text = before(text, "(up-modify-goal vec412_W c:+ 100)",
-                      "(or (not (civ-selected incan)) (and (up-compare-goal rim-budgeted == 0)",
+                      "(or (up-compare-const rim-mill != 2556) (and (up-compare-goal rim-budgeted == 0)",
                       "    (building-type-count-total 2556 == 0)))")
         text = text.replace("vec412_W c:+ 100)", "vec412_W c:+ rim-drop-price)")
         text = before(text, "(up-compare-flag boolvar615 c:!= 8388608)", "(up-modify-goal rim-budgeted c:= 1)")
     # Unpositioned fallback orders would bypass the site checks, even for
     # the first settlement. Keep the regular placement code for other civs.
     if number in (6414, 6426, 6428, 6429, 6784):
-        return before(text, "=>", "(not (civ-selected incan))")
+        return before(text, "=>", "(up-compare-const rim-mill != 2556)")
     return text
 
 
@@ -159,7 +157,7 @@ def placement(number, text, corners):
         return """\t(defrule
 \t\t(up-modify-goal var671 c:= -4)
 \t\t(or (up-compare-goal var672 == 2556)
-\t\t\t(and (civ-selected incan) (building-type-count-total 2556 > 0)))
+\t\t\t(and (up-compare-const rim-mill == 2556) (building-type-count-total 2556 > 0)))
 \t\t=>
 \t\t(up-full-reset-search)
 \t\t(up-set-target-point vec2156)
@@ -225,7 +223,7 @@ def placement(number, text, corners):
                       "(enable-timer rim-retry-timer 10)")
     if number in (540, 541):
         # 538 narrows this anchor search to houses, markets and blacksmiths.
-        return before(text, "=>", "(not (civ-selected incan))")
+        return before(text, "=>", "(up-compare-const rim-mill != 2556)")
     if number in (634, 9228):
         # This particular remote search explicitly focuses on my-player-number.
         return TOKEN.sub(lambda m: "rim-" + m[0], text)
@@ -295,30 +293,113 @@ def expansion(number, text):
 \t\t(up-log-data 0 "RI:SEC=%d" g: timeSec)
 \t\t(up-log-data 0 "RI:REJECT=%d" g: var1694))
 """
-    if number in (8060, 8061):
-        # 8058 already subtracted the real age-up cost (including gold).
-        # A deep food deficit must not suppress purchases indefinitely.
-        deficit, advance = (300, "ri-castle-age") if number == 8060 else (350, "ri-imperial-age")
-        ordinary = f"(up-compare-goal vec4108_F c:< {deficit})"
-        text = text.replace(ordinary, f"""(or {ordinary}
-\t\t\t(and (and (up-compare-goal timeSec >= 1500) (unit-type-count villager >= 45))
-\t\t\t     (and (and (wood-amount >= 450) (gold-amount >= 450))
-\t\t\t          (and (up-research-status c: {advance} == research-available)
-\t\t\t               (up-timer-status rim-food-timer != timer-running)))))""")
-        return before(text, "(up-buy-commodity c: food c: 100)", "(enable-timer rim-food-timer 8)")
     return text
+
+
+def market(number, text):
+    if number == 3591:
+        return before(text, "(up-modify-sn sn-boar-lure-destination c:= 0)",
+                      "(set-goal rim-market-orders 0)", "(set-goal rim-market-side 0)")
+    if number == 7201:
+        # Guilds discounts commodity trades, not tribute. Keep the host's
+        # tech scoring, but allow sustained demand in team games too.
+        return """\t(defrule
+\t\t(current-age == imperial-age)
+\t\t(up-compare-goal rim-market-orders >= 6)
+\t\t(up-timer-status rim-direction-timer == timer-running)
+\t\t(up-timer-status rim-defend-timer != timer-running)
+\t\t(food-amount >= 600)
+\t\t(gold-amount >= 400)
+\t\t(up-can-research 0 c: ri-guilds)
+\t\t=>""" + text.split("=>", 1)[1]
+    if number == 8070:
+        # 8069 checked the planned fortification cost. Reuse the first of
+        # the two castle orders to measure the gap, not to stockpile stone.
+        return orders.rule(["true"], ["up-modify-goal varTmp3301 g:= vec414_S",
+                                      "up-modify-goal varTmp3301 g:- vec45_S"])
+
+    order = re.search(r"\(up-(buy|sell)-commodity c: (food|wood|stone) c: 100\)", text)
+    if not order:
+        return text
+    direction, resource = order.groups()
+    side = 1 if direction == "buy" else 2
+    rebuild = number in (8067, 8068)
+    checks = ["(up-timer-status rim-market-timer != timer-running)"]
+    if not rebuild:
+        checks.extend(["(building-type-count town-center > 0)",
+                       f"(or (up-compare-goal rim-market-side == {side})",
+                       "    (up-timer-status rim-direction-timer != timer-running))"])
+
+    if number <= 8050:
+        # vec45 includes resources being carried home; vec425 is the
+        # surplus after planned expenses. Don't trade just to balance stock.
+        checks.append("(or (up-compare-sn 352 > 1) (current-age == imperial-age))")
+        if direction == "sell":
+            stock = "F" if resource == "food" else "W"
+            checks.extend(["(up-compare-goal vec45_G < 75)", "(up-compare-goal vec425_G < 0)",
+                           f"(up-compare-goal vec425_{stock} >= 300)"])
+        elif resource == "stone":
+            checks.extend(["(building-type-count-total town-center s:< 363)",
+                           "(up-pending-objects c: town-center-foundation == 0)",
+                           "(up-compare-goal vec45_S < 100)", "(gold-amount >= 400)",
+                           "(commodity-buying-price stone < 200)"])
+        else:
+            stock, floor = ("F", 50) if resource == "food" else ("W", 60)
+            checks.extend([f"(up-compare-goal vec45_{stock} < {floor})", "(gold-amount >= 350)",
+                           f"(commodity-buying-price {resource} < 150)"])
+    elif number in (8060, 8061):
+        # 8058 reserves the actual age-up gold. Normally buy only the last
+        # lot, retaining the late starvation escape when gold is plentiful.
+        limit, advance = (300, "ri-castle-age") if number == 8060 else (350, "ri-imperial-age")
+        text = text.replace(f"(up-compare-goal vec4108_F c:< {limit})", """(or (up-compare-goal vec4108_F <= 100)
+\t\t\t(and (and (up-compare-goal timeSec >= 1500) (unit-type-count villager >= 45))
+\t\t\t     (and (wood-amount >= 450) (gold-amount >= 450))))""")
+        checks.append(f"(up-research-status c: {advance} == research-available)")
+    elif direction == "sell":
+        # Never sell food needed to advance, or sell wood just to buy food.
+        advance = "ri-castle-age" if number in (8062, 8064) else "ri-imperial-age"
+        price = {"food": "var2614", "wood": "var2615", "stone": "var2616"}[resource]
+        if number != 8072:
+            text = "\t(defrule\n\t\t" + text[text.index("(up-compare-goal varTmp3299 c:< 100)"):]
+        else:
+            checks.append("(up-compare-goal vec414_S <= 100)")
+        checks.extend([f"(up-research-status c: {advance} == research-available)",
+                       "(up-compare-goal vec4108_G > 10)", f"(up-compare-goal vec4108_G g:<= {price})",
+                       f"(up-compare-goal vec4107_F <= {-100 if resource == 'food' else 0})"])
+    elif rebuild:
+        checks.append("(building-type-count-total town-center == 0)")
+        if resource == "stone":
+            # No nearby stone mine is not itself a shortfall (original 8067).
+            text = orders.rule(["up-compare-goal vec45_S g:< vec414_S", "up-compare-goal vec45_S < 100"],
+                               ["up-buy-commodity c: stone c: 100", "up-modify-flag boolvar734 c:+ 8388608"])
+    elif number == 8071:
+        text = orders.rule(["building-type-count-total castle == 0",
+                            "up-compare-goal varTmp3301 > 0", "up-compare-goal varTmp3301 <= 100",
+                            "or (up-compare-sn 352 > 1) (current-age == imperial-age)",
+                            "gold-amount >= 400", "up-compare-goal var2613 < 185"],
+                           ["up-buy-commodity c: stone c: 100", "up-modify-flag boolvar734 c:+ 8388608"])
+
+    # 8051 resets the host's per-pass flag, and 8072 ignores it altogether.
+    # One shared timer must therefore guard every actual order, on both sides.
+    permission = f"(can-{direction}-commodity {resource})"
+    if f"\n\t\t{permission}\n" not in text:
+        checks.append(permission)
+    text = before(text, "=>", *checks)
+    return before(text, order[0], f"(enable-timer rim-market-timer {8 if rebuild else 30})",
+                  "(enable-timer rim-direction-timer 90)", f"(set-goal rim-market-side {side})",
+                  "(up-modify-goal rim-market-orders c:+ 1)")
 
 
 def early_food(number, text):
     # Bypass the settlement score for the opening ring. 861 tries all eight
     # close TC footprints, then 862 still has the normal mill fallback.
-    close_first = ("(and (civ-selected incan) (and (current-age <= feudal-age) "
+    close_first = ("(and (up-compare-const rim-mill == 2556) (and (current-age <= feudal-age) "
                    "(building-type-count-total farm < 6)))")
     if number == 854:
         return text.replace("(up-compare-goal var1659 c:== -1)",
                             f"(or (up-compare-goal var1659 c:== -1) {close_first})")
     if number == 861:
-        return before(text, "=>", "(or (not (civ-selected incan))",
+        return before(text, "=>", "(or (up-compare-const rim-mill != 2556)",
                       f"    (or (building-type-count rim-mill == 0) {close_first}))")
     if number in (6825, 6826):
         # The existing 17/22 villager floors otherwise wait for zero foragers.
@@ -513,6 +594,62 @@ def forest_regroup(number, text):
     return text
 
 
+def install_archer_moves(rules):
+    # Immortal repeats the entire precise-coordinate sequence, not just the
+    # move. Keep the first copy and restore normal tile addressing afterwards.
+    moves = {}
+    for number in (2405, 2613, 2619, 2620, 2720, 2758):
+        text = rules[number]
+        commands = re.findall(r"\((up-target-point \w+ action-move [\w-]+ [\w-]+)\)", text)
+        if len(commands) != 2 or commands[0] != commands[1]:
+            raise ValueError(f"Expected identical moves at rule {number}")
+        moves[number] = ["up-modify-sn sn-target-point-adjustment c:= 6", commands[0],
+                         "up-modify-sn sn-target-point-adjustment c:= 5"]
+        block = "\n\t\t".join(f"({action})" for action in moves[number])
+        repeated = f"{block}\n\t\t{block}"
+        if text.count(repeated) != 1:
+            raise ValueError(f"Expected a paired movement order at rule {number}")
+        rules[number] = text.replace(repeated, block)
+
+    # 2624 sets var121 to 1 for the archer controller. Regroup and march
+    # are shared with other controllers, which must retain their two orders.
+    # Inline the two return-only slots so no caller or later address moves.
+    back = "up-jump-direct g: ___ra2___"
+    for end, exits in ((2407, (2397, 2403, 2405)), (2621, (2408, 2615, 2619))):
+        if rules[end] != orders.rule(["true"], [back]):
+            raise ValueError(f"Expected a movement return at rule {end}")
+        jump = f"(up-jump-direct c: {end})"
+        for n in exits:
+            if rules[n].count(jump) != 1:
+                raise ValueError(f"Unexpected movement exit at rule {n}")
+            rules[n] = rules[n].replace(jump, f"({back})")
+
+    rules[2407] = rules[2406].rstrip()[:-1] + f"\n\t\t({back}))\n"
+    rules[2406] = rules[2405]
+    rules[2405] = orders.rule(["up-compare-goal var121 == 0"], moves[2405])
+
+    # Compute the same distance cutoff in two slots instead of three.
+    # The near and far lists receive different orders and must stay disjoint.
+    rules[2610] = orders.rule(["up-modify-goal varTmp4515 c:= -1000", "up-compare-sn 130 < 50"],
+                              ["up-modify-goal varTmp4515 c:+ 500"])
+    rules[2611] = orders.rule(["true"], [
+        "up-create-group 0 0 c: 0", "up-get-point-distance vec229 vec225 varTmp4513",
+        "up-modify-goal varTmp4514 s:= 137", "up-modify-goal varTmp4514 c:* 3",
+        "up-modify-goal varTmp4515 g:+ varTmp4513", "up-modify-goal varTmp4515 g:- varTmp4514",
+        "up-modify-goal varTmp4515 c:max 0", "up-set-precise-target-point vec229",
+        "up-remove-objects search-local object_data-to-precise g:>= varTmp4515", "up-get-search-state vec41",
+    ])
+    other = "up-compare-goal var121 != 1"
+    rules[2612] = orders.rule([other, "up-compare-goal vec41_F != 0"], moves[2613])
+
+    rules[2616] = rules[2617]
+    rules[2617] = before(rules[2618], "(up-remove-objects search-local object_data-player c:!= my-player-number)",
+                         "(up-reset-search _false _false _true _true)")
+    rules[2618] = orders.rule([other, "up-compare-goal var104 >= 9"], moves[2619])
+    rules[2620] = orders.rule([other], moves[2620])
+    rules[2621] = orders.rule(["true"], [*moves[2620], back])
+
+
 def wall_survey(number, text):
     if number == 5670:
         return before(text, "(not (up-can-build-line _true_ vec2Tmp113 c: palisade-wall))",
@@ -643,10 +780,17 @@ def resignation(number, text):
 
 
 def adapt_rule(number, text, corners):
+    text = civs.strategy(number, text)
+    if orders.ENTRY <= number < orders.TABLE:
+        # Chat production has explicit line aliases. Command 103 still needs
+        # a tree-cutting Onager, not the local equivalent for general siege.
+        return text
     if number == 3573:
         return before(text, "(disable-self)", "(set-goal rim-no-resign 0)", *orders.RESET,
                       "(up-reset-cost-data rim-raid-state)", "(up-reset-cost-data rim-expand-until)",
                       "(set-goal rim-wild-victim -1)")
+    if number == 3591:
+        text = before(text, "(up-modify-sn sn-target-point-adjustment c:= 5)", "(set-goal rim-pasture-after 0)")
     if number == 1562:
         return before(text, "(up-get-search-state vec41)",
                       "(up-remove-objects search-local 0 g:== rim-wild-victim)",
@@ -697,8 +841,10 @@ def adapt_rule(number, text, corners):
         text = text.replace("\t\t=>", "\t\t(not (or (map-type 12) (map-type 196)))\n\t\t=>")
     if 5670 <= number <= 5676 or 6042 <= number <= 6095:
         text = wall_survey(number, text)
-    if 6682 <= number <= 6743 or number in (6366, 8060, 8061):
+    if 6682 <= number <= 6743 or number == 6366:
         text = expansion(number, text)
+    if number in (3591, 7201) or 8034 <= number <= 8072:
+        text = market(number, text)
     if number == 435 or 6096 <= number <= 6118 or 6257 <= number <= 6268:
         return text
 
@@ -706,6 +852,10 @@ def adapt_rule(number, text, corners):
         name = match[0]
         # A settlement counts once, not as three distinct age prerequisites.
         if number in (6423, 6439) and name in ("mill", "mining-camp"):
+            return name
+        # Both infantry orders can train Champi, but there is only one
+        # queue and one army. Count it in the Eagle slot, not both slots.
+        if number in (6202, 7226) and name in ("militia", "militia-line"):
             return name
         return "rim-" + name
 
@@ -736,7 +886,7 @@ def adapt_rule(number, text, corners):
     if number in (856, 859, 6214):
         text = text.replace("c:== mill)", "c:== rim-mill)")
     if number == 6363:
-        text = text.replace("\t\t=>", "\t\t(or (not (civ-selected incan)) (up-can-train _true_ c: rim-eagle-scout))\n\t\t=>")
+        text = before(text, "=>", "(or (up-compare-const rim-mill != 2556) (up-can-train _true_ c: rim-eagle-scout))")
     return text
 
 
@@ -753,6 +903,7 @@ def patched_source(data):
     corners = rules[483].split("\t\t=>\n")[1].rstrip()[:-1]
     orders.install(rules)
     install_raids(rules)
+    install_archer_moves(rules)
     rules[6043:6047] = local_wall_search()
     # 9132 skips the old full-ID boar scan. The only path into these
     # slots is now 9735 -> raid -> guard -> first extension rule (9736).
@@ -761,11 +912,16 @@ def patched_source(data):
                                       f"(up-modify-goal ptimeMilli g:= timeMilli)\n\t\t(up-jump-direct c: {RAID_ENTRY}))")
     for number, old in enumerate(rules):
         new = adapt_rule(number, old, corners)
-        if new != old:
-            if new.count("(defrule") != 1 or JUMPS.findall(new) != JUMPS.findall(old):
+        khitan = civs.pastures(number, new)
+        for variant in {new, khitan} - {old}:
+            if variant.count("(defrule") != 1 or JUMPS.findall(variant) != JUMPS.findall(old):
                 raise ValueError(f"Control flow changed at rule {number}")
-            if re.sub(r'"[^"]*"', "", new).count("(") - 1 > 32:
+            if re.sub(r'"[^"]*"', "", variant).count("(") - 1 > 32:
                 raise ValueError(f"Rule {number} exceeds the engine limit")
+        if khitan != new:
+            # Exactly one rule at this address, including in multiplayer.
+            new = (f"#load-if-defined KHITANS-CIV\n{khitan}#end-if\n"
+                   f"#load-if-not-defined KHITANS-CIV\n{new}#end-if\n")
         result.extend((f"\t; Rule #{number}\n", new))
     # Even a single extra defrule before the last return would shift addresses.
     for module in MODULES:
@@ -785,6 +941,24 @@ def package(data):
         source = FOREST if module == "forest" else HERE / f"{module}.per"
         files[ai / NAME / source.name] = source.read_text("ascii").replace('"RR:', '"RI:')
     return {path: text.replace("\n", "\r\n").encode("ascii") for path, text in files.items()}
+
+
+def recall_control(data):
+    """Patch the released ZIP, not the development script with single archer moves."""
+    if hashlib.sha256(data).hexdigest() != RELEASE_13_SHA256:
+        raise ValueError("Expected the original RI mod 1.3 archive; refusing to mix builds")
+    entry = f"resources/_common/ai/{NAME}.per"
+    command = b"    (up-target-point rim-danger-x action-attack-move -1 stance-defensive)\r\n"
+    result = BytesIO()
+    with ZipFile(BytesIO(data)) as base, ZipFile(result, "w") as control:
+        host = base.read(entry)
+        start = host.index(b"\t; Rule #9133\r\n")
+        end = host.index(b"\t; Rule #9134\r\n", start)
+        offset = host.index(command, start, end)
+        host = host[:offset] + host[offset + len(command):]
+        for item in base.infolist():
+            control.writestr(item, host if item.filename == entry else base.read(item), compresslevel=9)
+    return result.getvalue()
 
 
 def build():
@@ -808,4 +982,14 @@ def build():
 
 
 if __name__ == "__main__":
-    build()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--control-9133", action="store_true",
+                        help="Build the isolated RI 1.3 control ZIP without the home recall attack-move")
+    if parser.parse_args().control_9133:
+        output = RELEASE_13.with_name("RelentlessImmortal-0.0.2-9133-control.zip")
+        archive = recall_control(RELEASE_13.read_bytes())
+        with output.open("xb") as stream:
+            stream.write(archive)
+        print(f"Built RI 1.3 recall control in {output}")
+    else:
+        build()

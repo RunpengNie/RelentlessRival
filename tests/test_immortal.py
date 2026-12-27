@@ -1,17 +1,20 @@
 """Run the extension rules, not Immortal's compiled C++ state machine."""
 
 from functools import cache
+from io import BytesIO
+import json
 from pathlib import Path
 import re
 import sys
 import unittest
+from zipfile import ZipFile
 
-from check_matrix import check_commands
+from check_matrix import check_commands, inputs
 from duc import forest_gap, obj
-from test_ai import Snapshot, compile_rules, parse
+from test_ai import Snapshot, active_lines, compile_rules, parse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from RelentlessImmortal import build, orders
+from RelentlessImmortal import build, civs, orders
 
 
 @cache
@@ -21,7 +24,7 @@ def package():
 
 
 @cache
-def extension(inca, multiplayer=False):
+def extension(inca=False, multiplayer=False, *, civ=None):
     if build.ORIGINAL.is_file():
         files = package()
         host = files[f"{build.NAME}.per"]
@@ -30,17 +33,21 @@ def extension(inca, multiplayer=False):
     else:
         # No third-party script in a clean checkout. Supply only the host
         # alias used by the extension and still exercise every new rule.
-        aliases = build.aliases(dict.fromkeys(build.INCA, 0) | {"mill": 68})
+        defaults = dict.fromkeys(civs.REPLACEMENTS, 0) | {"mill": 68}
+        defaults.update({name: 0 for _, name in civs.TECH_RULES.values()})
+        aliases = build.aliases(defaults)
         modules = [(build.FOREST if name == "forest" else build.HERE / f"{name}.per")
                    .read_text("ascii").replace('"RR:', '"RI:') for name in build.MODULES]
-    flags = {"INCAN-CIV"} if inca else set()
+    if inca:
+        civ = "INCAN"
+    flags = {f"{civ}-CIV"} if civ else set()
     if multiplayer:
         flags.add("UP-MULTIPLAYER-GAME")
     return compile_rules(parse("\n".join([aliases, *modules]), flags))
 
 
-def player(inca=False, role="solo"):
-    ai = Snapshot(role, script=extension(inca))
+def player(inca=False, role="solo", *, civ=None):
+    ai = Snapshot(role, script=extension(inca, civ=civ))
     ai.state.update({"sn-focus-player-number": 7, "sn-maximum-town-size": 12, "vec22_x": 1300, "vec22_y": 2900,
                      "vec26_x": 20, "vec26_y": 50})
     ai.facts.update({"civ-selected incan": inca, "points": {"position-self": (20, 50)}})
@@ -48,21 +55,74 @@ def player(inca=False, role="solo"):
 
 
 @cache
-def host_rules():
+def _host():
     header, *parts = build.RULE.split(package()[f"{build.NAME}.per"])
+    header = header[:header.index("(defconst rim-neighbors")]
     constants = {name: int(value) for name, value in re.findall(r"\(defconst (\S+) (-?\d+)\)", header)}
-    constants.update(extension(True)[0])
     return constants, parts[1::2]
 
 
-def fragment(*numbers):
-    """Follow forward jumps inside the chosen fragment; expose calls outside it as orders."""
-    constants, rules = host_rules()
+@cache
+def host_rules(civ=None):
+    constants, rules = _host()
+    flags = {f"{civ}-CIV"} if civ else set()
+    loaded = ["\n".join(active_lines(t, flags)) + "\n" if "#load-if-" in t else t for t in rules]
+    return constants | extension(civ=civ)[0], loaded
+
+
+def fragment(*numbers, civ=None):
+    """Follow jumps inside the chosen fragment; expose calls outside it as orders."""
+    constants, rules = host_rules(civ)
     selected = compile_rules(parse("\n".join(rules[n] for n in numbers)))[1]
     ai = Snapshot(script=(constants, selected))
+    if civ in civs.PROFILES:
+        ai.facts[f"civ-selected {civs.PROFILES[civ].number}"] = True
     ai.jump_targets = {number: index for index, number in enumerate(numbers)}
     ai.goals.update({constants["vec41"]: "vec41_F", constants["vec41"] + 2: "vec41_S"})
     return ai
+
+
+class Rulebook(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        book = (build.HERE.parent / "docs" / "RI-rulebook.md").read_text("utf-8")
+        cls.versions = set(re.findall(r"(?m)^\| (\d+\.\d+\.\d+) \|", book.split('<a id="scope">')[0]))
+        history, retired = book.split('<a id="history">', 1)[1].split('<a id="retired">', 1)
+        cls.entries = [line[2:-2].split(" | ") for line in history.splitlines()
+                       if re.match(r"^\| `(?:K|DEV)?#\d+`", line)]
+        cls.retired = [line[2:-2].split(" | ") for line in retired.splitlines() if line.startswith("| `#")]
+
+    def test_rulebook_records_versions_and_reasons(self):
+        self.assertIn(build.VERSION, self.versions)
+        self.assertTrue(self.entries and self.retired)
+        self.assertEqual(len(self.entries), len({row[0] for row in self.entries}))
+        for key, title, notes in self.entries:
+            self.assertTrue(title, key)
+            for note in notes.split("<br>"):
+                version, _, detail = note.partition(" ")
+                self.assertIn(version, self.versions, key)
+                self.assertRegex(detail, r".+\N{FULLWIDTH COLON}.*\w", key)
+        for key, title, purpose, version, reason in self.retired:
+            self.assertIn(version, self.versions, key)
+            self.assertTrue(title and purpose and any(c.isalnum() for c in reason), key)
+
+    @unittest.skipUnless(build.ORIGINAL.is_file(), "local Immortal v0.10f required")
+    def test_rulebook_covers_rule_addresses(self):
+        def normalized(rules):
+            return [" ".join(" ".join(active_lines(rule, ())).split()) for rule in rules]
+
+        original = normalized(build.RULE.split(build.ORIGINAL.read_text("ascii"))[2::2])
+        ordinary = normalized(host_rules()[1])
+        khitans = normalized(host_rules("KHITANS")[1])
+        changed = {i for i, rule in enumerate(ordinary) if rule != original[i]}
+        changed.update(range(len(ordinary), len(ordinary) + len(extension()[1])))
+        variants = {i for i, rule in enumerate(khitans) if rule != ordinary[i]}
+        documented = {"": set(), "K": set(), "DEV": set()}
+        for key, *_ in self.entries:
+            branch, address = key.strip("`").split("#")
+            documented[branch].add(int(address))
+        self.assertSetEqual(changed, documented[""] | documented["DEV"])
+        self.assertSetEqual(variants, documented["K"])
 
 
 class Assembly(unittest.TestCase):
@@ -82,13 +142,44 @@ class Assembly(unittest.TestCase):
     def test_reject_other_compiled_versions(self):
         with self.assertRaisesRegex(ValueError, "rule layout"):
             build.package(b"not the expected Immortal")
+        with self.assertRaisesRegex(ValueError, "RI mod 1.3"):
+            build.recall_control(b"not the released archive")
+
+    @unittest.skipUnless(build.RELEASE_13.is_file(), "local RI 1.3 archive required")
+    def test_recall_control_keeps_release_and_cooldowns_without_issuing_the_order(self):
+        data = build.RELEASE_13.read_bytes()
+        with ZipFile(BytesIO(data)) as base, ZipFile(BytesIO(build.recall_control(data))) as control:
+            self.assertEqual(control.namelist(), base.namelist())
+            entry = f"resources/_common/ai/{build.NAME}.per"
+            for name in base.namelist():
+                if name != entry:
+                    self.assertEqual(control.read(name), base.read(name), name)
+            original, changed = base.read(entry), control.read(entry)
+            order, = [line for line in original.splitlines(keepends=True) if b"(up-target-point rim-danger-x " in line]
+            self.assertEqual(changed, original.replace(order, b"", 1))
+
+        header, *parts = build.RULE.split(changed.decode("ascii").replace("\r\n", "\n"))
+        rules = dict(zip(parts[::2], parts[1::2]))
+        ai = Snapshot(script=compile_rules(parse(header + rules["9133"], {"UP-MULTIPLAYER-GAME"})))
+        ai.facts.update({"soldier-count": 4, "objects": [
+            obj((90, 40), 947, action=610), obj((70, 45), 906),
+            obj((22, 30), 900), obj((70, 40), 906, action=600),
+        ]})
+        ai.duc.store("rim-danger-x", (20, 30))
+        ai.timers["rim-defend-timer"] = 124
+        for now in (100, 111, 112, 124):
+            ai.state["timeSec"] = now
+            events = [e for e in ai.step(now) if e.startswith("RI:")]
+            expected = ["RI:P1:RECALL", f"RI:SEC={now}", "RI:GROUP=2", "RI:X=20", "RI:Y=30"]
+            self.assertEqual(events, expected if now in (100, 112) else [])
+            self.assertFalse(ai.duc.orders)
 
     @unittest.skipUnless(build.ORIGINAL.is_file(), "local Immortal v0.10f required")
     def test_only_repacked_paths_change_jumps_and_no_addresses_shift(self):
         old = build.ORIGINAL.read_text("ascii")
-        host = package()[f"{build.NAME}.per"]
         before = build.RULE.split(old)[2::2]
-        after = build.RULE.split(host)[2::2]
+        after = host_rules()[1]
+        pastures = host_rules("KHITANS")[1]
         self.assertEqual(len(after), 9736)
         self.assertEqual(len(before), len(after))
         self.assertLessEqual(len(after) + len(extension(True)[1]), 10000)
@@ -102,10 +193,17 @@ class Assembly(unittest.TestCase):
                 self.assertNotRegex(b, r"up-jump-direct (?!c: 9133\))")
             if i in redirects:
                 expected = [f"(up-jump-direct c: {redirects[i]})"]
+            if i in (2397, 2403, 2406, 2408, 2615, 2619):
+                expected = ["(up-jump-direct g: ___ra2___)"]
+            if i == 2405:
+                expected = []
             if i in (202, 9138):
                 expected = ["(up-jump-rule -4)"]
             self.assertEqual(build.JUMPS.findall(b), expected, i)
             self.assertEqual(a.count("(defrule"), b.count("(defrule"), i)
+            if pastures[i] != b:
+                self.assertEqual(build.JUMPS.findall(pastures[i]), expected, i)
+                self.assertEqual(pastures[i].count("(defrule"), 1, i)
         self.assertEqual(before[15], after[15])  # Opponent's count table.
         self.assertEqual(before[6258], after[6258])  # Obsolete mining camp deletion.
         self.assertEqual(before[9233], after[9233])  # Carcass gathering.
@@ -135,20 +233,22 @@ class Assembly(unittest.TestCase):
             return ai
 
         for first, stop, array in ((30, 261, "array23"), (4861, 4999, "array7")):
-            civs = set(re.findall(r"players-civ target ([\w-]+)", "".join(old[first:stop])))
-            self.assertEqual(len(civs), 45)
+            legacy = set(re.findall(r"players-civ target ([\w-]+)", "".join(old[first:stop])))
+            self.assertEqual(len(legacy), 45)
+            cases = [(name, name) for name in sorted(legacy) + ["unknown"]]
+            cases.extend((p.weights, str(p.number)) for p in civs.PROFILES.values())
             original, packed = table(old, first, stop), table(new, first, stop)
             for stage in range(6):
-                for civ in sorted(civs) + ["unknown"]:
+                for reference, target in cases:
                     rows = []
-                    for ai in (original, packed):
+                    for ai, civ in ((original, reference), (packed, target)):
                         ai.facts = {f"players-civ target {civ}": True}
                         ai.state.update({"349": stage, **{f"{array}_{n}": n - 8 for n in range(16)}})
                         events = ai.step()
                         self.assertNotIn("attack-now", events)
                         self.assertNotIn("up-jump-direct c: 9133", events)
                         rows.append([ai.state[f"{array}_{n}"] for n in range(16)])
-                    self.assertEqual(*rows, (array, stage, civ))
+                    self.assertEqual(*rows, (array, stage, target))
 
     @unittest.skipUnless(build.ORIGINAL.is_file(), "local Immortal v0.10f required")
     def test_actual_drive_selectors_leave_deer_but_remove_the_three_wild_chickens(self):
@@ -172,12 +272,12 @@ class Assembly(unittest.TestCase):
             source = re.sub(r'\(load "RelentlessImmortal/(\w+)"\)', lambda m: files[m[1] + ".per"],
                             files[build.NAME + ".per"])
             used = set(re.findall(r"\brim-[\w-]+", source))
-            for inca in (False, True):
+            for civ in (None, "INCAN", "KHITANS"):
                 for multi in (False, True):
-                    flags = {"INCAN-CIV"} if inca else set()
+                    flags = {f"{civ}-CIV"} if civ else set()
                     if multi:
                         flags.add("UP-MULTIPLAYER-GAME")
-                    with self.subTest(inca=inca, multiplayer=multi):
+                    with self.subTest(civ=civ, multiplayer=multi):
                         symbols, rules = compile_rules(parse(source, flags))
                         self.assertFalse(used - symbols.keys())
                         self.assertLessEqual(len(rules), 10000)
@@ -191,9 +291,223 @@ class Assembly(unittest.TestCase):
 
 
 @unittest.skipUnless(build.ORIGINAL.is_file(), "local Immortal v0.10f required")
+class Civilizations(unittest.TestCase):
+    def test_openings_cover_all_four_roles_without_replacing_a_selected_plan(self):
+        values, _ = _host()
+        old = build.RULE.split(build.ORIGINAL.read_text("ascii"))[2::2]
+        original = Snapshot(script=(values, compile_rules(parse("".join(old[4211:4264])))[1]))
+        original.jump_targets = {n: n - 4211 for n in range(4211, 4264)}
+        legacy = {values[name] for name in re.findall(r"players-civ target (\w+)", "".join(old[31:261]))}
+
+        def openings(ai, number):
+            result = []
+            for walls, pocket in ((0, 0), (0, 512), (32768, 0), (32768, 512)):
+                ai.state.update({"54": number, "155": -1, "161": -1, "337": 2})
+                ai.facts.update({"up-compare-flag boolvar46": walls, "up-compare-flag boolvar72": pocket})
+                ai.step()
+                result.append(ai.state["161"])
+            ai.state.update({"155": -1, "161": 21})
+            ai.step()
+            self.assertEqual(ai.state["161"], 21)
+            return tuple(result)
+
+        self.assertEqual(len(legacy), 45)
+        ordinary = fragment(*range(4211, 4264))
+        for number in legacy | {999}:
+            self.assertEqual(openings(ordinary, number), openings(original, number), number)
+        for name, profile in civs.PROFILES.items():
+            ai = fragment(*range(4211, 4264), civ=name)
+            self.assertEqual(openings(ai, profile.number), profile.openings, name)
+            self.assertNotIn(0, profile.openings)
+
+    @unittest.skipUnless(all((build.RESOURCES / f).is_file() for f in ("data.json", "commands.js")),
+                         "local AoE2TechTree and AIRef required")
+    def test_each_new_army_and_research_path_exists_in_the_installed_tech_tree(self):
+        tree, reference = build.RESOURCES / "data.json", build.RESOURCES / "commands.js"
+        roster, _ = inputs(tree, reference)
+        raw = reference.read_text("utf8")
+        upgrades = json.loads(tree.read_text("utf8"))["data"]["unit_upgrades"]
+        values, host = _host()
+        legacy = {values[key] for key in re.findall(r"players-civ target ([a-z]+)", "".join(host[210:261]))}
+        new = {name.upper(): (int(number), data) for (name, number), data in roster.items()
+               if int(number) not in legacy}
+        self.assertEqual(new.keys(), civs.PROFILES.keys())
+        for name, (number, data) in new.items():
+            with self.subTest(civ=name):
+                self.assertIn(f'name: "{name}-CIV"', raw)
+                self.assertEqual(number, civs.PROFILES[name].number)
+                units, buildings = data["Unit"], data["Building"]
+                ai = fragment(*range(7206, 7226), civ=name)
+                ai.state.update({"75": 200, "77": 3})
+                mounted = ai.value("rim-cavalry-archer")
+                ai.facts[f"unit-available {mounted}"] = mounted in units
+                ai.step()
+                for slot in (0, 2, 3, 4, 11, 12, 13):
+                    self.assertIn(ai.state[f"array9_{slot}"], units)
+                self.assertIn(ai.value("rim-trebuchet"), units)
+                self.assertIn(ai.value("rim-treb-site"), buildings)
+                for site in ("mill", "lumber-camp", "mining-camp"):
+                    self.assertIn(ai.value("rim-" + site), buildings)
+                if 101 in buildings:
+                    self.assertIn(ai.state["array9_8"], units)
+                else:
+                    self.assertIn(ai.state["array9_1"], units)
+                    self.assertTrue(set(civs.PROFILES[name].openings).isdisjoint({1, 2, 3, 4, 15}))
+                ai.facts["building-type-count castle"] = 1
+                slot = f"array9_{civs.PROFILES[name].slot}"
+                self.assertNotEqual(ai.state[slot], "my-unique-unit")
+                ai.facts["up-train-site-ready c: my-unique-unit"] = True
+                ai.step()
+                self.assertEqual(ai.state[slot], "my-unique-unit")
+                self.assertIn(ai.value("rim-elite-tech"),
+                              {upgrades[str(n)]["ID"] for n in units if str(n) in upgrades})
+                for tech in ("rim-castle-tech", "rim-imperial-tech"):
+                    self.assertIn(ai.value(tech), data["Tech"])
+
+    def test_age_and_production_availability_control_the_preferred_ranged_unit(self):
+        for name, unit in (("SAXONS", 2700), ("DANES", 2700), ("VARANGIANS", 2700),
+                           ("MAPUCHE", 2569), ("KHITANS", 39), ("JURCHENS", 39), ("WEI", 1952)):
+            ai = fragment(*range(7206, 7227), civ=name)
+            for age, unlocked in ((100, True), (200, False), (200, True)):
+                ai.state.update({"75": age, "77": 3})
+                ai.facts[f"unit-available {unit}"] = unlocked
+                ai.step()
+                self.assertEqual(ai.state["array9_3"], unit if age >= 200 and unlocked else 4, name)
+
+    def test_enemy_composition_is_not_reinterpreted_as_the_observers_unit_lines(self):
+        for name in ("WEI", "MAPUCHE", "KHITANS", None):
+            ai = fragment(*range(15, 29), civ=name)
+            ai.state["sn-target-player"] = 2
+            for unit, count in ((-287, 3), (-211, 4), (-301, 5), (-315, 3), (-302, 2),
+                                (-206, 2), (1942, 1), (-311, 2), (-209, 1), (-210, 2)):
+                ai.facts[f"players-unit-type-count target {unit}"] = count
+            ai.step()
+            self.assertEqual(ai.state["var388"], 25, name)
+            self.assertEqual([ai.state[f"array3_{i}"] for i in (0, 1, 3, 8, 11)], [3, 5, 7, 9, 3], name)
+
+    def test_replacements_count_once_and_no_stable_means_no_stable_demand(self):
+        for name, line, slot in (("SHU", -211, 8), ("SHU", 1962, 12), ("SHU", 1980, 12), ("WEI", 1952, 3),
+                                 ("JURCHENS", -241, 8), ("KHITANS", -206, 11),
+                                 ("TUPI", -301, 1), ("MAPUCHE", -302, 3), ("DANES", -315, 3)):
+            ai = fragment(*range(7226, 7231), 7263, civ=name)
+            ai.facts[f"unit-type-count-total {line}"] = 7
+            ai.state.update({f"array10_{i}": 60 for i in range(6, 10)})
+            ai.step()
+            self.assertEqual(ai.state[f"array11_{slot}"], 7, name)
+            self.assertEqual(sum(ai.state.get(f"array11_{i}", 0) for i in range(16)), 7, name)
+            limit = 0 if name in ("TUPI", "MAPUCHE") else 60
+            self.assertEqual([ai.state[f"array10_{i}"] for i in range(6, 10)], [limit] * 4)
+
+    def test_research_still_goes_through_the_host_score_and_permission_checks(self):
+        for name, rule, tech in (("WEI", 6858, 1033), ("WU", 6867, 1074), ("JURCHENS", 6861, 715),
+                                 ("KHITANS", 6937, 980), ("MAPUCHE", 6854, 1378), ("DANES", 6854, 1451),
+                                 ("MUISCA", 7090, 1365), ("SAXONS", 7156, 1464),
+                                 ("KHITANS", 6953, 1014), ("KHITANS", 6954, 1013), ("KHITANS", 6955, 1012)):
+            ai = fragment(rule, 553, 554, 555, 561, civ=name)
+            ai.state.update({"varTmp2366": 54, "varTmp2628": 48, "var44": 20 if rule == 6867 else 0,
+                             "var46": 25, "var38": 80, "var39": 80, "var41": 120, "varTmp2549": 60,
+                             "71": 98, "75": 300, "150": 95, "81": 700, "21": 18, "10": 24,
+                             "vec48_F": 500, "vec48_W": 450})
+            ai.facts.update({"current-age-time": 400, "unit-type-count-total steppe-lancer-line": 12,
+                             f"unit-type-count-total {ai.value('rim-core-line')}": 21})
+            for available, affordable in ((False, True), (True, False), (True, True)):
+                ai.facts.update({"up-research-status g: var47": int(available), f"can-research {tech}": affordable})
+                self.assertEqual("up-research 0 g: var47" in ai.step(), available and affordable, (name, rule))
+                self.assertEqual(ai.state["var47"], tech)
+
+    def test_traction_trebuchets_need_a_workshop_and_share_the_siege_quota(self):
+        for name in ("SHU", "WEI", "WU"):
+            ai = fragment(7575, 7576, 7577, civ=name)
+            ai.jump_targets[7578] = len(ai.rules)
+            ai.state.update({"75": 300, "368": 2})
+            ai.facts.update({"building-type-count castle": 1, "up-train-site-ready c: 1942": True,
+                             "can-train 1942": True})
+            self.assertFalse(ai.step())
+            ai.facts["building-type-count 49"] = 1
+            self.assertEqual(ai.step(), ["train 1942"])
+            ai.facts["unit-type-count-total 1942"] = 2
+            self.assertFalse(ai.step())
+
+    def test_pasture_uses_real_plots_for_research_but_two_food_jobs_per_plot(self):
+        ai = fragment(6207, 6833, 6834, civ="KHITANS")
+        ai.jump_targets[6836] = len(ai.rules)
+        ai.state.update({"71": 40, "vec410_F": 8, "var1921": 6})
+        ai.facts.update({"building-type-count-total 1897": 1, "building-type-count-total 1893": 1,
+                         "building-type-count-total 1889": 0, "unit-type-count-total class-farm": 12})
+        self.assertIn("up-jump-direct c: _fcn_buildFarmIf", ai.step())
+        self.assertEqual((ai.state["392"], ai.state["393"]), (4, 4))
+        ai.facts["building-type-count-total 1897"] = 2
+        self.assertNotIn("up-jump-direct c: _fcn_buildFarmIf", ai.step())
+        tech = fragment(6950, civ="KHITANS")
+        tech.state.update({"71": 44, "75": 200})
+        tech.facts.update({"up-compare-flag boolvar110": 32768, "building-type-count-total 1893": 2})
+        for land in (5, 6):
+            tech.facts["building-type-count-total 1897"] = land
+            self.assertEqual("up-jump-direct c: _fcn_getTech" in tech.step(), land == 6)
+
+    def test_pasture_orders_share_a_cooldown_and_do_not_build_over_idle_or_pending_plots(self):
+        ai = fragment(839, 841, 842, civ="KHITANS")
+        ai.jump_targets[844] = len(ai.rules)
+        ai.state.update({"timeSec": 100, "rim-pasture-after": 0, "vec44_W": 250, "130": 160})
+        ai.facts["evaluate-both-operands"] = True
+        for key in ("fe-idle-pasture-count", "up-pending-objects c: 1897", "up-pending-objects c: 1889"):
+            ai.facts[key] = 1
+            self.assertFalse(ai.step(), key)
+            ai.facts[key] = 0
+        self.assertIn("up-add-object-cost c: 1889 c: 1", ai.step())
+        site = fragment(893, civ="KHITANS")
+        site.duc.store("vec2Tmp242", (25, 53))
+        site.state.update({"var1657": 0, "timeSec": 100})
+        site.step()
+        self.assertEqual(site.duc.sites, [(1889, (25, 53), (25, 53))])
+        ai.state["rim-pasture-after"] = site.state["rim-pasture-after"]
+        self.assertFalse(ai.step())
+        ai.state["timeSec"] = 105
+        self.assertIn("up-jump-direct c: _fcn_placeFarm", ai.step())
+
+    def test_pasture_dispatch_can_fill_a_second_job_and_never_targets_animals_or_full_plots(self):
+        ai = fragment(*range(9012, 9018), civ="KHITANS")
+        ai.jump_targets[9024] = len(ai.rules)
+        ai.state.update({"timeMilli": 20000, "msecPerLoop": 20, "71": 40, "loopCounter": 3,
+                         "sn-focus-player-number": 1, "rim-bird-a": -1, "rim-bird-b": -1})
+        wet, land, animal = [obj((30, 50), 949, n, cmd=2, base=n) for n in (1893, 1897, 1899)]
+        wet[32], land[32] = 1, 2
+        worker, busy, distant = [obj(p, 904, cmd=3) for p in ((33, 53), (31, 50), (1, 1))]
+        worker[73] = busy[73] = distant[73] = 1
+        busy[7] = 949
+        ai.facts.update({"unit-type-count-total villager-food": 8, "building-type-count 1897": 1,
+                         "building-type-count 1893": 1, "unit-type-count 1891": 1, "unit-type-count 1892": 2,
+                         "fe-idle-pasture-count": 0, "objects": [animal, land, wet, worker, busy, distant],
+                         "evaluate-both-operands": True})
+        ai.step()
+        self.assertEqual(ai.duc.lists["search-remote"], [wet])
+        self.assertEqual(ai.duc.lists["search-local"], [worker])
+        wet[32] = 2
+        ai.step()
+        self.assertFalse(ai.duc.lists["search-remote"])
+
+    def test_pasture_reseed_requires_a_depleted_plot_and_a_nearby_free_herder(self):
+        ai = fragment(9265, 9266, 9267, 9268, civ="KHITANS")
+        ai.jump_targets[9269] = len(ai.rules)
+        ai.state.update({"timeSec": 990, "loopCounter": 7, "rim-pasture-after": 0, "sn-focus-player-number": 1})
+        plot, worker = obj((41, 55), 1894, cmd=2), obj((41, 54), 1892, cmd=3)
+        plot[19] = 5
+        ai.facts.update({"objects": [worker], "can-build 1889": True})
+        ai.step()
+        self.assertFalse(ai.duc.sites)
+        ai.facts["objects"].append(plot)
+        worker[32] = 1
+        ai.step()
+        self.assertFalse(ai.duc.sites)
+        worker[32] = 0
+        ai.step()
+        self.assertEqual(ai.duc.sites, [(1889, (41, 55), (41, 55))])
+
+
+@unittest.skipUnless(build.ORIGINAL.is_file(), "local Immortal v0.10f required")
 class Chat(unittest.TestCase):
-    def player(self):
-        ai = fragment(0, *range(orders.ENTRY, orders.TABLE), 3573, 4077, 4175)
+    def player(self, civ=None):
+        ai = fragment(0, *range(orders.ENTRY, orders.TABLE), 3573, 4077, 4175, civ=civ)
         ai.duc.store("vec21", (0, 0))
         ai.state.update({"loopCounter": 0, "timeSec": 0, "339": 2, "161": 7, "boolvar79": 0,
                          "boolvar503": 0, "sn-focus-player-number": 7, "rim-courier": -1})
@@ -210,6 +524,15 @@ class Chat(unittest.TestCase):
         events = ai.step(now)
         self.assertEqual(ai.state["sn-focus-player-number"], 7)
         return events
+
+    def test_production_requests_use_the_local_equivalent_only_when_trainable(self):
+        for name, command, line in (("WEI", 87, -211), ("WEI", 85, 1952), ("SHU", 89, 1962),
+                                    ("KHITANS", 87, -241), ("JURCHENS", 19, -206),
+                                    ("MAPUCHE", 85, -302), ("SAXONS", 85, -315), ("TUPI", 92, -301)):
+            ai = self.player(name)
+            self.assertFalse(any(e.startswith("train ") for e in self.say(ai, command)))
+            ai.facts[f"can-train {line}"] = True
+            self.assertIn(f"train {line}", ai.step(108), name)
 
     def test_entire_panel_acknowledges_once_and_public_taunts_do_not_grant_control(self):
         ai = self.player()
@@ -413,9 +736,9 @@ class HostDecisions(unittest.TestCase):
             ai.duc.store("vec228", point)
             if recall:
                 ai.timers["rim-defend-timer"] = 25
-            self.assertEqual("up-jump-direct c: 2621" in ai.step(1), skip)
+            self.assertEqual("up-jump-direct g: ___ra2___" in ai.step(1), skip)
         ai.state["var93"] = 5
-        self.assertNotIn("up-jump-direct c: 2621", ai.step(2))
+        self.assertNotIn("up-jump-direct g: ___ra2___", ai.step(2))
 
     def guard(self, *units):
         ai = fragment(*range(9133, 9140))
@@ -521,7 +844,96 @@ class HostDecisions(unittest.TestCase):
                 ai.duc.lists["search-local"] = [obj((64, 101), "infantry-class")]
                 ai.facts.update({"map-size": 200, "map-type 12": True, "random-number": 201,
                                  "paths": {} if blocked else {(65, 101): 2, (69, 98): 8}})
-                self.assertEqual("up-jump-direct c: 2621" in ai.step(), skip)
+                self.assertEqual("up-jump-direct g: ___ra2___" in ai.step(), skip)
+
+    def test_regroup_sends_once_for_archers_only_and_skips_an_already_targeted_group(self):
+        for role, stance, count in ((1, "stand-ground", 1), (0, "stand-ground", 2), (3, "ignore", 2)):
+            ai = fragment(*range(2403, 2408))
+            ai.state.update({"var121": role, "var104": 2, "varTmp4332": 0, "msecPerLoop": 100, "___ra2___": 2712})
+            ai.jump_targets[2712] = len(ai.rules)
+            ai.duc.store("vec225", (13400, 7100))
+            ai.duc.lists["search-local"] = [obj((133, 70), 900), obj((134, 70), 900, cooldown=1400)]
+            orders = [s for s in ai.step() if s.startswith("up-target-point")]
+            self.assertEqual(orders, [f"up-target-point vec225 action-move formation-line stance-{stance}"] * count)
+            self.assertEqual(ai.state["sn-target-point-adjustment"], 5)
+            ai.state["varTmp4332"] = 2
+            ai.step()
+            self.assertFalse(ai.duc.orders)
+
+    def test_archer_dispatch_returns_from_regroup_and_march_with_the_same_group(self):
+        # Supply the tactical state, but run selection, setup and both actual calls.
+        ai = fragment(*range(2624, 2628), 2711, 2712, *range(1562, 1566), *range(2397, 2622))
+        ai.jump_targets[2713] = len(ai.rules)
+        ai.state.update({"var103": 2, "var122": 1, "var93": 2, "var123": 0, "var98": 0,
+                         "timeMilli": 3000, "msecPerLoop": 100, "130": 50, "137": 20, "rim-wild-victim": -1})
+        ai.duc.store("vec225", (5000, 6000))
+        ai.duc.store("vec226", (5000, 6000))
+        archers = [obj((65, 60), 900), *(obj((55, 60), 900) for _ in range(8))]
+        for unit in archers:
+            unit.update({73: 2, 52: -100, 53: -100})
+        ai.facts["objects"] = [*archers, obj((55, 60), 900), obj((55, 60), 906)]
+
+        ai.step()
+        self.assertEqual(ai.duc.orders, [(1, (5000, 6000), archers)])
+        self.assertEqual(ai.state["___ra2___"], 2713)
+        for unit in archers:
+            unit[52], unit[53] = (5000, 6000)
+        ai.step()
+        self.assertFalse(ai.duc.orders)
+
+        ai.state.update({"var122": 2, "var93": 10})
+        for x in (7000, 7100):
+            ai.duc.store("vec230", (x, 6000))
+            events = ai.step()
+            self.assertFalse([e for e in events if e.startswith("up-jump-")])
+            self.assertEqual(ai.duc.orders, [(1, (5000, 6000), archers[:1]), (1, (x, 6000), archers[1:])])
+            self.assertEqual(ai.state["___ra2___"], 2713)
+            self.assertEqual(ai.state["sn-target-point-adjustment"], 5)
+
+    def test_march_keeps_near_and_far_orders_separate_on_both_sides_of_the_cutoffs(self):
+        for role, repeats in ((1, 1), (0, 2), (4, 2)):
+            for size, formation, sn in ((8, "box", 49), (9, "line", 50), (22, "line", 49)):
+                with self.subTest(role=role, size=size, sn=sn):
+                    ai = fragment(*range(2609, 2622))
+                    ai.state.update({"var121": role, "var104": size, "130": sn, "137": 0,
+                                     "timeMilli": 3000, "msecPerLoop": 80, "___ra2___": 2713})
+                    ai.jump_targets[2713] = len(ai.rules)
+                    ai.duc.store("vec225", (5000, 6000))
+                    ai.duc.store("vec229", (7000, 6000))
+                    near, middle = obj((65, 60), 900), obj((58, 60), 900)
+                    far = [obj((55, 60), 900) for _ in range(size - 4)]
+                    units = [near, middle, *far, obj((52, 60), 900, cooldown=1500), obj((53, 60), 900, player=2)]
+                    ai.facts["objects"] = units
+                    ai.duc.lists["search-local"] = units.copy()
+                    moves = [s for s in ai.step() if s.startswith("up-target-point")]
+                    self.assertEqual(moves, ["up-target-point vec225 action-move formation-ignore stance-stand-ground"] * repeats
+                                     + [f"up-target-point vec229 action-move formation-{formation} stance-no-attack"] * repeats)
+                    self.assertEqual(ai.duc.orders, [(1, (5000, 6000), [near, middle] if sn < 50 else [near])] * repeats
+                                     + [(1, (7000, 6000), far if sn < 50 else [middle, *far])] * repeats)
+                    self.assertEqual(ai.state["sn-target-point-adjustment"], 5)
+
+    def test_archer_maneuvers_keep_the_flare_and_allow_a_later_move(self):
+        for rules in ((2720,), (2757, 2758)):
+            ai = fragment(*rules)
+            ai.state.update({"var93": 16, "varTmp4791": 20, "var143": 1})
+            ai.duc.lists["search-local"] = [obj((145, 67), 900)]
+            for x in (14518, 14519):
+                ai.duc.store("vec229", (x, 6697))
+                events = ai.step()
+                self.assertEqual(events.count("up-send-flare vec2Tmp541"), int(rules == (2720,)))
+                self.assertEqual(ai.duc.orders, [(1, (x, 6697), ai.duc.lists["search-local"])])
+                self.assertEqual(ai.state["sn-target-point-adjustment"], 5)
+
+    def test_archer_patrol_returns_without_falling_through_to_move(self):
+        ai = fragment(2757, 2758)
+        ai.jump_targets[2759] = len(ai.rules)
+        ai.state.update({"var143": 0, "var138": 4, "var150": 200})
+        ai.duc.store("vec229", (14518, 6697))
+        units = [obj((145, 67), 900)]
+        ai.duc.lists["search-local"] = units
+        ai.step()
+        self.assertEqual(ai.duc.orders, [(2, (14518, 6697), units)] * 2)
+        self.assertEqual(ai.state["sn-target-point-adjustment"], 5)
 
     def test_broadcast_104_stops_gg_tribute_and_resignation_until_105(self):
         for seat in (3, 5, 6):
@@ -644,14 +1056,14 @@ class HostDecisions(unittest.TestCase):
         self.assertEqual(ai.duc.lists["search-local"], monks[:1])
 
     def test_three_dropsite_roles_reserve_one_settlement_per_budget(self):
-        ai = fragment(695, 753, 6401, 6765, 532, 6426)
+        ai = fragment(695, 753, 6401, 6765, 532, 6426, civ="INCAN")
         ai.facts["civ-selected incan"] = True
         ai.state.update({"170": 2556, "171": 2556, "vec412_W": 0, "var789": 2556})
         costs = [order for order in ai.step() if order.startswith("up-add-object-cost")]
         self.assertEqual(len(costs), 1)
         self.assertEqual(ai.state["vec412_W"], 0)
         for count, expected in ((0, 125), (1, 0)):
-            ai = fragment(6426)
+            ai = fragment(6426, civ="INCAN")
             ai.facts.update({"civ-selected incan": True, "building-type-count 2556": count})
             ai.step()
             self.assertEqual(ai.state.get("vec412_W", 0), expected)
@@ -750,20 +1162,93 @@ class HostDecisions(unittest.TestCase):
             fallback.facts["building-type-count town-center"] = towns
             self.assertEqual("up-jump-direct c: 6738" in fallback.step(10), bool(towns))
 
-    def test_food_shortfall_can_use_surplus_gold_without_spending_the_age_up_reserve(self):
+    def test_market_bridges_the_last_lot_or_a_late_food_crisis_without_spending_age_up_gold(self):
         for age, tech in ((100, "ri-castle-age"), (200, "ri-imperial-age")):
             ai = fragment(8060, 8061)
             ai.facts.update({"unit-type-count villager": 50, "wood-amount": 800, "gold-amount": 1100,
-                             f"up-research-status c: {tech}": 1})
-            ai.state.update({"75": age, "var2611": 130, "varTmp3299": 99, "vec4108_F": 480, "timeSec": 1800})
+                             "can-buy-commodity food": True, f"up-research-status c: {tech}": 1})
+            ai.state.update({"75": age, "var2611": 130, "varTmp3299": 100, "vec4108_F": 101, "timeSec": 1200})
             buy = "up-buy-commodity c: food c: 100"
+            self.assertNotIn(buy, ai.step(1200))
+            ai.state["vec4108_F"] = 100
+            self.assertIn(buy, ai.step(1201))
+            ai.state.update({"timeSec": 1800, "varTmp3299": 99, "vec4108_F": 480})
             self.assertNotIn(buy, ai.step(1800))
             ai.state["varTmp3299"] = 100
             self.assertIn(buy, ai.step(1801))
-            self.assertNotIn(buy, ai.step(1808))
-            self.assertIn(buy, ai.step(1809))
+            self.assertNotIn(buy, ai.step(1830))
+            self.assertIn(buy, ai.step(1831))
             ai.state["var2611"] = 177
-            self.assertNotIn(buy, ai.step(1817))
+            self.assertNotIn(buy, ai.step(1861))
+
+    def test_market_waits_for_incoming_food_and_shares_one_lock_across_the_host_flag_reset(self):
+        ai = fragment(8036, 8051, 8060, 8062)
+        ai.facts.update({"building-type-count town-center": 3, "gold-amount": 450,
+                         "commodity-buying-price food": 130, "can-buy-commodity food": True,
+                         "commodity-selling-price wood": 65, "can-sell-commodity wood": True})
+        ai.state.update({"75": 100, "352": 3, "vec47_F": 15, "vec47_W": 150, "vec44_F": 30, "vec45_F": 65,
+                         "vec4108_F": 95, "varTmp3299": 120, "vec44_W": 500, "vec425_W": 300})
+        self.assertFalse(ai.step(900))
+        ai.state["vec45_F"] = 35
+        ai.facts["up-research-status c: ri-castle-age"] = 1
+        self.assertEqual(ai.step(901), ["up-buy-commodity c: food c: 100"])
+        ai.state.update({"352": 0, "vec4108_F": 0, "vec4107_F": 0, "vec4108_G": 60, "varTmp3299": -50})
+        self.assertFalse(ai.step(990))
+        ai.state["vec4108_G"] = 66
+        self.assertFalse(ai.step(991))
+        ai.state["vec4108_G"] = 65
+        self.assertEqual(ai.step(992), ["up-sell-commodity c: wood c: 100"])
+
+    def test_no_mine_cannot_trigger_blind_stone_purchases_or_starve_a_tc_rebuild(self):
+        ai = fragment(8067, 8068)
+        ai.facts.update({"dropsite-min-distance stone": -1, "building-type-count town-center": 0})
+        ai.state.update({"vec45_S": 0, "vec414_S": 100, "vec45_W": 150, "vec414_W": 275,
+                         "vec425_G": 500, "var2612": 130})
+        self.assertFalse(ai.step(850))
+        ai.facts.update({"can-buy-commodity stone": True, "can-buy-commodity wood": True})
+        self.assertEqual(ai.step(851), ["up-buy-commodity c: stone c: 100"])
+        ai.state["vec45_S"] = 100
+        self.assertFalse(ai.step(858))
+        self.assertEqual(ai.step(859), ["up-buy-commodity c: wood c: 100"])
+        ai.state["vec45_W"] = 275
+        self.assertFalse(ai.step(880))
+
+        castle = fragment(8070, 8071)
+        castle.state.update({"352": 4, "vec414_S": 650, "var2613": 165, "vec45_S": 549})
+        castle.facts.update({"gold-amount": 600, "can-buy-commodity stone": True})
+        self.assertFalse(castle.step(1700))
+        castle.state["vec45_S"] = 550
+        self.assertEqual(castle.step(1701), ["up-buy-commodity c: stone c: 100"])
+        castle.facts["building-type-count castle"] = 1
+        self.assertFalse(castle.step(1750))
+
+    def test_guilds_requires_recurring_recent_demand_and_an_affordable_legal_tech_even_in_teams(self):
+        ai = fragment(8049, 8050)
+        ai.state.update({"vec44_G": 40, "vec45_G": 100, "vec425_G": -100, "vec425_F": 500, "vec425_W": 500,
+                         "var2608": 70, "var2609": 70, "varTmp3279": 55, "varTmp3281": 55})
+        ai.facts.update({"current-age": 3, "can-sell-commodity food": True, "can-sell-commodity wood": True})
+        self.assertFalse(ai.step(2000))
+        ai.state["vec45_G"] = 40
+        tech = fragment(7201)
+        tech.state.update({"223": 3, "var35": 0, "var41": 0, "var32": 110, "379": 10, "71": 110})
+        tech.facts.update({"current-age": 3, "food-amount": 650, "gold-amount": 500, "can-research 15": True})
+        for n in range(6):
+            now = 2001 + 30 * n
+            self.assertEqual(ai.step(now), ["up-sell-commodity c: food c: 100"])
+            tech.timers.update(ai.timers)
+            tech.state.update(ai.state)
+            self.assertEqual("up-jump-direct c: _fcn_getTech" in tech.step(now), n == 5)
+        research = fragment(553, 554, 555, 561)
+        research.state.update(tech.state)
+        research.facts.update({"up-research-status g: var47": 1, "can-research 15": True})
+        self.assertIn("up-research 0 g: var47", research.step(now))
+        self.assertEqual(research.state["var47"], 15)
+        for key, value in (("current-age", 2), ("can-research 15", False), ("gold-amount", 220)):
+            original = tech.facts[key]
+            tech.facts[key] = value
+            self.assertFalse(tech.step(now + 1))
+            tech.facts[key] = original
+        self.assertFalse(tech.step(now + 90))
 
     def test_wall_survey_uses_own_active_and_inactive_neighbors_before_dividing(self):
         wall = obj((102, 95), 927, cmd=10)
@@ -815,7 +1300,7 @@ class HostDecisions(unittest.TestCase):
             self.assertEqual(ai.duc.sites, [(72, (118, 0), (118, 0))] if allowed else [])
 
     def test_placement_prefers_more_resource_types_not_more_trees_and_respects_spacing(self):
-        ai = fragment(483, 485)
+        ai = fragment(483, 485, civ="INCAN")
         ai.state.update({"var672": 2556, "var676": 2147483647, "rim-done": 0})
         gold = obj((39, 50), 3, 932, player=0, cmd=1)
         gold[19] = 3
@@ -858,7 +1343,7 @@ class HostDecisions(unittest.TestCase):
         for kind in (12, 70, 84, 103, 109, 50, 79, 82, 236, 598):
             for status in (0, 2):
                 with self.subTest(kind=kind, status=status):
-                    ai = fragment(483, 485)
+                    ai = fragment(483, 485, civ="INCAN")
                     ai.state.update({"var672": kind, "var676": 2147483647, "varTmp1870": 120})
                     ai.duc.store("vec2153", (-1, -1))
                     ai.duc.store("vec2156", (63, 38))
@@ -875,7 +1360,7 @@ class HostDecisions(unittest.TestCase):
                     self.assertEqual(ai.state["var676"], 80)
 
     def test_a_settlement_can_win_the_farm_anchor_even_before_food_workers_arrive(self):
-        ai = fragment(850, 851)
+        ai = fragment(850, 851, civ="INCAN")
         ai.state.update({"var1662": -2147483648, "sn-focus-player-number": 1})
         settlement = obj((30, 50), 2556, base=2556, cmd=2)
         ai.duc.lists["search-local"] = [obj((20, 50), 109, base=109, cmd=2), settlement]
@@ -887,7 +1372,7 @@ class HostDecisions(unittest.TestCase):
 
     def test_opening_farms_try_close_tc_slots_before_the_settlement_fallback(self):
         for age, farms, first in ((0, 2, True), (1, 5, True), (1, 6, False), (2, 2, False)):
-            ai = fragment(854, 861)
+            ai = fragment(854, 861, civ="INCAN")
             ai.facts.update({"civ-selected incan": True, "current-age": age, "building-type-count 2556": 1,
                              "building-type-count-total farm": farms})
             ai.state["var1659"] = 912
@@ -902,7 +1387,7 @@ class HostDecisions(unittest.TestCase):
                 (17, {}, 4), (22, {}, 6), (22, {"wood-amount": 84}, 0),
                 (22, {"idle-farm-count": 1}, 0), (22, {"up-pending-objects c: 50": 1}, 0),
                 (22, {"building-type-count-total barracks": 0}, 0), (22, {"town-under-attack": True}, 0)):
-            ai = fragment(6825, 6826)
+            ai = fragment(6825, 6826, civ="INCAN")
             ai.state.update({"71": vils, "var1921": 0})
             ai.facts.update({"civ-selected incan": True, "unit-type-count-total villager-forager": 3,
                              "building-type-count-total farm": 2, "building-type-count-total barracks": 1,
@@ -996,7 +1481,11 @@ class HostDecisions(unittest.TestCase):
 
 class Economy(unittest.TestCase):
     def test_settlement_roles_foundations_and_champi_upgrades(self):
-        ai = player(True)
+        for civ in ("INCAN", "MUISCA", "MAPUCHE", "TUPI"):
+            with self.subTest(civ=civ):
+                self.check_settlement(player(civ=civ))
+
+    def check_settlement(self, ai):
         ai.facts.update({"can-build 2556": True, "unit-type-count villager": 7, "wood-amount": 125,
                          "objects": [obj((32, 50), 1, 915, player=0), obj((21, 50), "villager-class", cmd=3)],
                          "paths": {(29, 50): 8}, "sites": {(2556, (29, 50))},
@@ -1931,14 +2420,16 @@ class Breach(unittest.TestCase):
 
 
 class Raids(unittest.TestCase):
-    def battle(self):
+    def battle(self, civ=None):
         if build.ORIGINAL.is_file():
-            ai = fragment(*range(build.RAID_ENTRY, build.RAID_END))
+            ai = fragment(*range(build.RAID_ENTRY, build.RAID_END), civ=civ)
         else:
-            constants = dict(extension(False)[0], **{
+            constants = dict(extension(civ=civ)[0], **{
                 "class-villager": 904, "class-cavalry": 912, "class-scout": 947, "class-infantry": 906,
                 "class-cavalry-raider": 957, "class-tower": 952, "castle": 82, "town-center": 109,
-                "position-curr-object": 12, "action-move": 1, "action-default": 0,
+                "class-cavalry-archer": 936, "cavalry-archer-line": -298, "plumed-archer-line": -265,
+                "knight-line": -287, "scout-cavalry-line": -286, "mangudai-line": -274, "camel-archer-line": -285,
+                "position-curr-object": 12, "action-move": 1, "action-default": 0, "research-complete": 3,
             })
             ai = Snapshot(script=(constants, compile_rules(parse(build.RAID.read_text("ascii")))[1]))
         ai.jump_targets[9133] = len(ai.rules)
@@ -1965,6 +2456,81 @@ class Raids(unittest.TestCase):
             self.assertFalse(ai.duc.orders)
         ai.state["timeSec"] = start + 50
         return ai.step(start + 50)
+
+    def test_civ_preference_beats_faster_alternatives_and_includes_upgrades(self):
+        for civ, line, kind, base, upgrade, speed, reach in (
+                ("mayan", -265, 900, 763, 765, 120, 5), ("turkish", -298, 936, 39, 474, 140, 4),
+                ("italian", -286, 947, 448, 441, 150, 0), ("frankish", -287, 912, 38, 283, 135, 0),
+                ("mongol", -274, 936, 11, 561, 140, 4), ("berbers", -285, 936, 1007, 1009, 140, 4)):
+            with self.subTest(civ=civ):
+                ai, others, worker = self.battle()
+                ai.facts.update({f"civ-selected {civ}": True, "building-type-count castle": 1})
+                for other in others:
+                    other[13] = 170
+                preferred = [obj((60, 58), line, kind, speed=speed, base=base, reach=reach) for _ in range(3)]
+                preferred[0][82] = upgrade
+                ai.facts["objects"].extend(preferred)
+                self.assertIn("RI:P1:RAID", self.stall(ai))
+                self.assertEqual(ai.duc.orders, [(0, worker["point"], preferred)])
+                self.assertTrue(all(u[73] == 0 for u in others))
+                self.assertEqual(ai.state["sn-focus-player-number"], 7)
+
+    def test_expansion_raiders_win_the_first_search_but_slow_champi_are_not_recruited(self):
+        for name, line, kind, speed, reach in (
+                ("WU", -211, 912, 135, 0), ("KHITANS", -298, 936, 140, 4), ("MAPUCHE", -302, 936, 145, 4),
+                ("MUISCA", -301, 906, 121, 0), ("VARANGIANS", -315, 936, 125, 4)):
+            ai, _, worker = self.battle(name)
+            squad = [obj((60, 58), line, kind, speed=speed, reach=reach) for _ in range(3)]
+            ai.facts["objects"].extend(squad)
+            self.stall(ai)
+            self.assertEqual(ai.duc.orders, [(0, worker["point"], squad)], name)
+
+        ai, others, worker = self.battle("TUPI")
+        for unit in others:
+            ai.facts["objects"].remove(unit)
+        ai.facts["can-train -301"] = True
+        ai.facts["explored"][(60, 68)] = 15
+        ai.facts["paths"][worker["point"]] = 36
+        self.assertNotIn("train -301", self.stall(ai))
+        ai.facts["up-research-status c: 1351"] = 3
+        self.assertNotIn("train -301", ai.step(1052))
+        ai.facts["up-research-status c: ri-squires"] = 3
+        self.assertIn("train -301", ai.step(1054))
+
+    def test_only_muster_a_missing_preferred_line_for_an_exposed_reachable_worker(self):
+        for civ, line in (("mayan", -265), ("turkish", -298), ("frankish", -287), ("italian", -286)):
+            with self.subTest(civ=civ):
+                ai, others, worker = self.battle()
+                for unit in others:
+                    ai.facts["objects"].remove(unit)
+                ai.facts.update({f"civ-selected {civ}": True, f"can-train {line}": True})
+                ai.facts["explored"][(60, 68)] = 15
+                ai.facts["paths"][worker["point"]] = 36
+                self.assertIn(f"train {line}", self.stall(ai))
+                self.assertFalse(ai.duc.orders)
+                self.assertNotIn(18, ai.duc.groups)
+                self.assertNotIn(f"train {line}", ai.step(1068))
+                ai.facts[f"up-pending-objects c: {line}"] = 1
+                self.assertNotIn(f"train {line}", ai.step(1070))
+                ai.facts[f"up-pending-objects c: {line}"] = 0
+                ai.facts[f"unit-type-count-total {line}"] = 3
+                self.assertNotIn(f"train {line}", ai.step(1072))
+                ai.facts[f"unit-type-count-total {line}"] = 1
+                ai.state["rim-plan"] = 93
+                self.assertNotIn(f"train {line}", ai.step(1074))
+                ai.state["rim-plan"] = 0
+                ai.facts["objects"].append(obj((62, 85), 906, player=4))
+                self.assertNotIn(f"train {line}", ai.step(1076))
+                self.assertFalse(ai.duc.orders)
+
+    def test_blocked_horse_archers_fall_back_to_free_melee_not_ordinary_archers(self):
+        ai, squad, worker = self.battle()
+        ai.facts["civ-selected turkish"] = True
+        archers = [obj((60, 58), -298, 936, speed=150, reach=5) for _ in range(3)]
+        archers[0]["paths"] = {}
+        ai.facts["objects"].extend(archers + [obj((60, 58), 900, -299, speed=160, reach=6) for _ in range(4)])
+        self.assertIn("RI:P1:RAID", self.stall(ai))
+        self.assertEqual(ai.duc.orders, [(0, worker["point"], squad[:0:-1])])
 
     def test_only_fast_free_units_leave_a_stalled_open_field_battle(self):
         ai, squad, target = self.battle()

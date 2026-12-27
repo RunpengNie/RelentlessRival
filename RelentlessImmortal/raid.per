@@ -23,11 +23,15 @@
 (defconst rim-raid-point 1074)
 (defconst rim-line-count 1075)
 (defconst rim-raid-size 1076)
+(defconst rim-raid-line 1077)
+(defconst rim-raid-fallback 1078)
+(defconst rim-raid-probe 1079)
 (defconst rim-raid-tick 76)
 (defconst rim-line-timer 77)
 (defconst rim-contact-timer 78)
 (defconst rim-raid-timer 79)
 (defconst rim-raid-rest 98)
+(defconst rim-raid-train-timer 99)
 
 (defrule
     (or (up-timer-status rim-raid-tick == timer-running)
@@ -103,6 +107,8 @@
     (up-compare-goal rim-line-count >= 12)
     (up-compare-goal rim-raid-local > 0)
     (up-compare-goal rim-raid-remote >= 3)
+    (up-set-target-object search-local c: 0)
+    (up-get-object-data 0 rim-raid-probe)
     (up-set-target-object search-remote c: 0)
     (up-get-object-data 8 rim-mid-x)
     (up-get-object-data 9 rim-mid-y)
@@ -196,22 +202,75 @@
 =>
     (up-full-reset-search)
     (up-set-target-point rim-worker-x)
+    (up-filter-distance c: -1 c: 46)
+    (set-goal rim-raid-line rim-raid-default)
+    (set-goal rim-raid-fallback 0)
     (set-goal rim-raid-stage 7)
 )
 
-; Select a compact squad of mobile melee units. Do not pull soldiers out
-; of ongoing attacks, scouting, siege, defense or another specialist group.
+; Search the preferred line first, before sorting by speed. Plumes are
+; mobile foot archers, not cavalry archers or a license to send every bow.
+(defrule
+    (goal rim-raid-stage 7)
+    (goal rim-raid-state 0)
+    (civ-selected mayan)
+=>
+    (set-goal rim-raid-line plumed-archer-line)
+)
+
+; Include present mounted archers such as Kipchaks. The newer Jurchens
+; and Khitans use their DE IDs (52 and 53) in this older host.
+(defrule
+    (goal rim-raid-stage 7)
+    (goal rim-raid-state 0)
+    (or (civ-selected turkish) (or (civ-selected hun) (or (civ-selected magyar)
+        (or (civ-selected tatars) (or (civ-selected mongol) (or (civ-selected cumans)
+        (or (civ-selected 52) (civ-selected 53))))))))
+=>
+    (set-goal rim-raid-line cavalry-archer-line)
+    (up-find-local c: class-cavalry-archer c: 40)
+)
+
+(defrule
+    (goal rim-raid-stage 7)
+    (goal rim-raid-state 0)
+    (or (civ-selected frankish) (or (civ-selected burgundians) (or (civ-selected lithuanians)
+        (or (civ-selected persian) (or (civ-selected teutonic)
+        (or (civ-selected sicilians) (civ-selected poles)))))))
+=>
+    (set-goal rim-raid-line knight-line)
+)
+
+(defrule
+    (goal rim-raid-stage 7)
+    (goal rim-raid-state 0)
+    (civ-selected mongol)
+    (building-type-count castle > 0)
+=>
+    (set-goal rim-raid-line mangudai-line)
+)
+
+(defrule
+    (goal rim-raid-stage 7)
+    (goal rim-raid-state 0)
+    (civ-selected berbers)
+    (or (building-type-count castle > 0) (unit-type-count camel-archer-line > 0))
+=>
+    (set-goal rim-raid-line camel-archer-line)
+)
+
 (defrule
     (goal rim-raid-stage 7)
     (goal rim-raid-state 0)
 =>
-    (up-filter-distance c: -1 c: 46)
-    (up-find-local c: class-cavalry c: 60)
-    (up-find-local c: class-scout c: 32)
-    (up-find-local c: class-cavalry-raider c: 24)
-    (up-find-local c: class-infantry c: 80)
+    (up-find-local g: rim-raid-line c: 60)
+    (set-goal rim-raid-stage 16)
+)
+
+(defrule
+    (goal rim-raid-stage 16)
+=>
     (up-remove-objects search-local 13 < 120)
-    (up-remove-objects search-local 12 > 1)
     (up-remove-objects search-local 10 < 35)
     (up-remove-objects search-local 73 >= 7)
     (up-remove-objects search-local 17 > 0)
@@ -266,13 +325,51 @@
     (up-clean-search search-local 13 2)
     (up-remove-objects search-local -1 >= 4)
     (up-get-search-state rim-raid-local)
+    (up-set-target-point rim-worker-x)
     (set-goal rim-raid-stage 9)
+)
+
+; Retry once with mobile melee units if the preferred squad failed any
+; availability, path or cohesion check. Reuse the same safety filters.
+(defrule
+    (or (goal rim-raid-stage 8) (goal rim-raid-stage 9))
+    (up-compare-goal rim-raid-local < 3)
+    (goal rim-raid-fallback 0)
+=>
+    (set-goal rim-raid-fallback 1)
+    (up-full-reset-search)
+    (up-set-target-point rim-worker-x)
+    (up-filter-distance c: -1 c: 46)
+    (up-find-local c: class-cavalry c: 60)
+    (up-find-local c: class-scout c: 32)
+    (up-find-local c: class-cavalry-raider c: 24)
+    (up-find-local c: class-infantry c: 80)
+    (up-remove-objects search-local 12 > 1)
+    (set-goal rim-raid-stage 16)
+    (up-jump-rule -5)
+)
+
+; Without a squad, probe from a real front-line soldier. He never joins
+; the raid. Recruitment must pass the same worker and midpoint checks.
+(defrule
+    (or (goal rim-raid-stage 8) (goal rim-raid-stage 9))
+    (up-compare-goal rim-raid-local < 3)
+    (up-can-train 0 g: rim-raid-line)
+    (up-set-target-by-id g: rim-raid-probe)
+    (up-get-object-data 44 rim-raid-limit)
+    (up-modify-goal rim-raid-limit c:+ 6)
+    (up-path-distance rim-worker-x 1 g:<= rim-raid-limit)
+=>
+    (up-get-point position-curr-object rim-mid-x)
+    (set-goal rim-raid-stage 11)
 )
 
 (defrule
     (goal rim-raid-stage 9)
     (up-compare-goal rim-raid-local >= 3)
+    (up-set-target-object search-local c: 0)
 =>
+    (up-get-point position-curr-object rim-mid-x)
     (set-goal rim-raid-stage 11)
 )
 
@@ -302,6 +399,7 @@
     (up-modify-goal rim-raid-limit c:+ 6)
     (or (up-compare-goal rim-raid-limit <= 7) (up-path-distance rim-worker-x 1 g:<= rim-raid-limit))
 =>
+    (up-get-point position-curr-object rim-mid-x)
     (set-goal rim-raid-stage 11)
 )
 
@@ -309,9 +407,7 @@
 ; an ally of the worker's owner. A dangerous midpoint vetoes the sortie.
 (defrule
     (goal rim-raid-stage 11)
-    (up-set-target-object search-local c: 0)
 =>
-    (up-get-point position-curr-object rim-mid-x)
     (up-lerp-percent rim-mid-x rim-worker-x c: 50)
     (up-set-target-point rim-worker-x)
     (set-goal rim-raid-point 0)
@@ -405,6 +501,28 @@
 (defrule
     (goal rim-raid-stage 14)
     (goal rim-raid-state 0)
+    (goal rim-raid-fallback 1)
+    (up-compare-goal rim-plan == 0)
+    (up-compare-goal rim-counter == 0)
+    (up-timer-status rim-raid-train-timer != timer-running)
+    (or (up-compare-goal rim-raid-line != -301)
+        (and (up-research-status c: ri-squires == research-complete)
+             (up-research-status c: rim-ri-eagle-warrior == research-complete)))
+    (up-object-type-count-total g: rim-raid-line < 3)
+    (up-pending-objects g: rim-raid-line == 0)
+    (up-can-train 0 g: rim-raid-line)
+=>
+    (up-train 0 g: rim-raid-line)
+    (enable-timer rim-raid-train-timer 20)
+    (up-log-data 0 "RI:P%d:RAIDTRAIN" c: my-player-number)
+    (up-log-data 0 "RI:SEC=%d" g: timeSec)
+    (up-log-data 0 "RI:LINE=%d" g: rim-raid-line)
+)
+
+(defrule
+    (goal rim-raid-stage 14)
+    (goal rim-raid-state 0)
+    (up-compare-goal rim-raid-local >= 3)
 =>
     (up-create-group 0 0 c: rim-riders)
     (up-modify-group-flag 1 c: rim-riders)
@@ -421,6 +539,7 @@
 
 (defrule
     (goal rim-raid-stage 14)
+    (goal rim-raid-state 1)
     (up-compare-goal rim-raid-local > 0)
 =>
     (up-target-objects 1 action-default -1 stance-defensive)

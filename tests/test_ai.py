@@ -30,9 +30,7 @@ def forms(name, flags):
     yield from parse((AI / (name + ".per")).read_text("ascii"), flags, name)
 
 
-def parse(source, flags=(), name="script"):
-    """Read only the load/conditional and S-expression subset used in this AI."""
-    stack = [[]]
+def active_lines(source, flags, name="script"):
     active = [True]
     for line in source.splitlines():
         code = re.sub(r'("[^"]*")|;.*', r'\1', line).strip()
@@ -45,20 +43,29 @@ def parse(source, flags=(), name="script"):
         elif code.startswith("#"):
             raise ValueError(code)
         elif active[-1]:
-            for token in re.findall(r'"[^"]*"|[()]|[^\s()]+', code):
-                if token == "(":
-                    stack.append([])
-                elif token == ")":
-                    node = tuple(stack.pop())
-                    if node[0] == "load":
-                        yield from forms(node[1].strip('"'), flags)
-                    elif len(stack) == 1:
-                        yield node
-                    else:
-                        stack[-1].append(node)
+            yield code
+    if active != [True]:
+        raise ValueError(f"Unbalanced conditionals: {name}")
+
+
+def parse(source, flags=(), name="script"):
+    """Read only the load/conditional and S-expression subset used in this AI."""
+    stack = [[]]
+    for code in active_lines(source, flags, name):
+        for token in re.findall(r'"[^"]*"|[()]|[^\s()]+', code):
+            if token == "(":
+                stack.append([])
+            elif token == ")":
+                node = tuple(stack.pop())
+                if node[0] == "load":
+                    yield from forms(node[1].strip('"'), flags)
+                elif len(stack) == 1:
+                    yield node
                 else:
-                    stack[-1].append(token)
-    if stack != [[]] or active != [True]:
+                    stack[-1].append(node)
+            else:
+                stack[-1].append(token)
+    if stack != [[]]:
         raise ValueError(f"Unbalanced script: {name}")
 
 
@@ -114,7 +121,7 @@ class Snapshot:
     def training_unit(self, escrow, source, unit):
         if escrow != "0" and self.state.get(escrow) not in (0, 1):
             raise ValueError(f"Invalid training escrow goal: {escrow}")
-        return self.state[unit] if source == "g:" else unit
+        return self.state[unit] if source == "g:" else self.fact_key([unit])
 
     def compare(self, left, op, arg):
         right = self.state[arg] if op.startswith(("g:", "s:")) else self.value(arg)
@@ -130,12 +137,13 @@ class Snapshot:
 
     def get_fact(self, source, parameter, destination):
         number = self.value(source)
-        key = {0: "game-time", 1: "population-cap", 5: "food-amount", 6: "wood-amount",
-               7: "stone-amount", 8: "gold-amount", 13: "soldier-count", 16: "warboat-count",
+        key = {0: "game-time", 1: "population-cap", 4: "idle-farm-count", 5: "food-amount", 6: "wood-amount",
+               7: "stone-amount", 8: "gold-amount", 10: "commodity-buying-price", 11: "commodity-selling-price",
+               13: "soldier-count", 16: "warboat-count",
                19: "current-age", 21: "civilization", 22: "player-number", 25: "unit-type-count",
                26: "unit-type-count-total", 28: "building-type-count", 29: "building-type-count-total",
-               33: "random-number", 34: "resource-amount"}[number]
-        if number in (25, 26, 28, 29, 34):
+               33: "random-number", 34: "resource-amount", 56: "fe-idle-pasture-count"}[number]
+        if number in (10, 11, 25, 26, 28, 29, 34):
             key = self.fact_key((key, parameter))
         self.state[destination] = self.facts.get(key, self.facts.get(key.replace("-count-total", "-count"), 0))
 
@@ -198,6 +206,9 @@ class Snapshot:
         if op == "up-get-fact":
             self.get_fact(*args)
             return True
+        if op == "up-get-player-fact" and args[:2] == ["target", "unit-type-count"]:
+            self.state[args[3]] = self.facts.get(f"players-unit-type-count target {self.value(args[2])}", 0)
+            return True
         if op in ("up-get-object-data", "up-set-target-by-id", "up-add-object-by-id"):
             return self.duc.apply(op, args, self.compare)
         if op in ("up-modify-goal", "up-modify-sn"):
@@ -237,7 +248,11 @@ class Snapshot:
             left = self.facts.get(f"up-pending-objects c: {self.duc.arg(*args[:2])}", 0)
         elif op == "up-object-type-count-total":
             unit = self.duc.arg(*args[:2])
-            left = self.facts.get(f"building-type-count-total {unit}", self.facts.get(f"building-type-count {unit}", 0))
+            left = next((self.facts[f"{kind} {unit}"] for kind in
+                         ("unit-type-count-total", "unit-type-count", "building-type-count-total", "building-type-count")
+                         if f"{kind} {unit}" in self.facts), 0)
+        elif op == "up-compare-const":
+            left = self.value(args[0])
         elif op in ("up-compare-goal", "up-compare-sn", "strategic-number"):
             left = self.state.get(args[0], 0)
         else:
@@ -261,20 +276,23 @@ class Snapshot:
             for op, *args in actions:
                 if op == "disable-self":
                     self.disabled.add(i)
-                elif op == "up-jump-direct" and args[0] == "c:" and self.value(args[1]) in self.jump_targets:
-                    target = self.jump_targets[self.value(args[1])]
+                elif op in ("up-jump-direct", "up-jump-rule"):
+                    if op == "up-jump-direct":
+                        address = self.value(args[1]) if args[0] == "c:" else self.state.get(args[1])
+                        if address not in self.jump_targets:
+                            events.append(" ".join([op] + args))
+                            continue
+                        target = self.jump_targets[address]
+                    else:
+                        delta = self.value(args[0])
+                        target = i + 1 + delta
+                        if not 0 <= target < len(self.rules):
+                            raise ValueError(f"Invalid relative jump at {i}: {delta}")
                     if target <= i:
-                        raise ValueError(f"Expected forward fragment jump at {i}: {target}")
+                        repeats += 1
+                        if repeats > 240:
+                            raise ValueError(f"Unbounded rule loop at {i}")
                     i = target - 1
-                    break
-                elif op == "up-jump-rule":
-                    delta = self.value(args[0])
-                    if not 0 <= i + 1 + delta < len(self.rules):
-                        raise ValueError(f"Invalid relative jump at {i}: {delta}")
-                    repeats += 1
-                    if repeats > 240:
-                        raise ValueError(f"Unbounded rule loop at {i}")
-                    i += delta
                     break
                 elif op == "enable-timer":
                     self.timers[args[0]] = now + int(args[1])
@@ -309,7 +327,9 @@ class Snapshot:
                     message = args[1].strip('"').replace("%d", str(value))
                     events.append(message if op == "up-log-data" else f'chat-to-player {args[0]} "{message}"')
                 elif op == "up-get-player-fact":
-                    if args[0] == "this-any-ally" and "allied-goals" in self.facts:
+                    if args[:2] == ["target", "unit-type-count"]:
+                        self.matches((op, *args))
+                    elif args[0] == "this-any-ally" and "allied-goals" in self.facts:
                         if self.value(args[1]) == 22:
                             self.state[args[-1]] = self.any_ally
                         elif self.value(args[1]) == 36:

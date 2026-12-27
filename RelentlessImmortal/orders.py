@@ -35,16 +35,16 @@ RESET = [f"(up-reset-cost-data {i})" for i in range(1000, 1052, 4)]
 # Primary line, accompanying line, production building, Immortal opening
 # (zero keeps the existing opening). The actual technology tree still wins.
 PLANS = {
-    19: (-291, -290, 49, 0), 34: (-292, -293, 45, 21), 60: (-287, -299, 101, 0),
-    72: ("rim-militia-line", -295, 12, 0), 73: (-287, -298, 101, 15),
+    19: (-291, "rim-mangonel-line", 49, 0), 34: (-292, -293, 45, 21), 60: ("rim-knight-line", -299, 101, 0),
+    72: ("rim-militia-line", -295, 12, 0), 73: ("rim-knight-line", "rim-cavalry-archer-line", 101, 15),
     74: (-299, -297, 87, 7), 75: (-292, -293, 45, 21),
     76: ("rim-militia-line", 0, 12, 10), 77: (-299, 0, 87, 5),
     78: (-297, 0, 87, 6), 79: (-299, -297, 87, 7), 80: (-286, 0, 101, 1),
     81: ("rim-militia-line", 0, 12, 8), 82: ("rim-eagle-scout-line", 0, 12, 12),
-    83: (0, 0, 0, 20), 84: (-299, 0, 87, 19), 85: (-298, 0, 87, 19),
-    86: ("my-unique-unit", 0, 82, 17), 87: (-287, 0, 101, 15),
-    88: (-249, 0, 101, 15), 89: (-289, 0, 49, 0), 90: (125, 0, 104, 18),
-    91: (125, -290, 104, 18), 92: ("rim-eagle-scout-line", 0, 12, 16),
+    83: (0, 0, 0, 20), 84: (-299, 0, 87, 19), 85: ("rim-cavalry-archer-line", 0, 87, 19),
+    86: ("my-unique-unit", 0, 82, 17), 87: ("rim-knight-line", 0, 101, 15),
+    88: (-249, 0, 101, 15), 89: ("rim-scorpion-line", 0, 49, 0), 90: (125, 0, 104, 18),
+    91: (125, "rim-mangonel-line", 104, 18), 92: ("rim-eagle-scout-line", 0, 12, 16),
     93: (-295, -291, 12, 0), 94: ("rim-eagle-scout-line", 0, 12, 16),
     95: (-299, 0, 87, 19), 96: ("rim-militia-line", 0, 12, 0),
     97: (-292, 0, 45, 21), 98: (-293, 0, 45, 21), 99: (-294, 0, 45, 21),

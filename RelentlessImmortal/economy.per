@@ -104,7 +104,7 @@
 )
 
 (defrule
-    (civ-selected incan)
+    (up-compare-const rim-mill == rim-settlement)
     (building-type-count town-center > 0)
     (unit-type-count villager >= 6)
     (not (town-under-attack))
@@ -285,7 +285,7 @@
 ; The age prerequisite must respect the gap too. Visit the 5x5 home grid
 ; in strides of seven so a blocked row does not stall the opening.
 (defrule
-    (civ-selected incan)
+    (up-compare-const rim-mill == rim-settlement)
     (current-age == dark-age)
     (building-type-count town-center > 0)
     (unit-type-count villager >= 16)
@@ -320,7 +320,7 @@
 ; The original weights still choose the army. Cover a missing opener and the
 ; new Feudal step, which the former two-upgrade Eagle line did not have.
 (defrule
-    (civ-selected incan)
+    (up-compare-const rim-mill == rim-settlement)
     (current-age >= feudal-age)
     (building-type-count barracks > 0)
     (unit-type-count-total rim-champi < 3)
@@ -334,7 +334,7 @@
 )
 
 (defrule
-    (civ-selected incan)
+    (up-compare-const rim-mill == rim-settlement)
     (current-age >= feudal-age)
     (unit-type-count rim-champi >= 2)
     (can-research rim-runner)
@@ -343,7 +343,7 @@
 )
 
 (defrule
-    (civ-selected incan)
+    (up-compare-const rim-mill == rim-settlement)
     (current-age >= castle-age)
     (unit-type-count rim-champi >= 3)
     (can-research rim-warrior)
@@ -352,7 +352,7 @@
 )
 
 (defrule
-    (civ-selected incan)
+    (up-compare-const rim-mill == rim-settlement)
     (current-age == imperial-age)
     (unit-type-count rim-champi >= 8)
     (can-research rim-elite)
@@ -570,7 +570,7 @@
     (goal rim-local 0)
     (goal rim-bird-state 2)
     (not (goal rim-hub 5))
-    (or (not (civ-selected incan)) (and (goal rim-eligible 1) (wood-amount >= 225)))
+    (or (up-compare-const rim-mill != rim-settlement) (and (goal rim-eligible 1) (wood-amount >= 225)))
     (wood-amount >= 200)
     (up-timer-status rim-site-timer != timer-running)
     (up-pending-objects c: rim-mill == 0)
@@ -603,7 +603,7 @@
 ; Farms, towers, gates and walls have their own classes, unlike castles.
 (defrule
     (goal rim-hub 5)
-    (civ-selected incan)
+    (up-compare-const rim-mill == rim-settlement)
 =>
     (up-full-reset-search)
     (up-set-target-point rim-site-x)
@@ -625,7 +625,7 @@
 (defrule
     (goal rim-hub 5)
     (up-point-explored rim-site-x != 0)
-    (or (not (civ-selected incan)) (or (goal rim-local 0)
+    (or (up-compare-const rim-mill != rim-settlement) (or (goal rim-local 0)
         (and (goal rim-placement 8) (goal rim-neighbors 0))))
 =>
     (up-full-reset-search)
