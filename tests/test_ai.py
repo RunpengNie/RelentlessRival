@@ -17,10 +17,11 @@ AI = Path(__file__).resolve().parents[1] / "RelentlessRival/resources/_common/ai
 VALUES = {
     "dark-age": 0, "feudal-age": 1, "castle-age": 2, "imperial-age": 3,
     "timer-disabled": 0, "timer-triggered": 1, "timer-running": 2,
-    "research-unavailable": 0, "research-pending": 2,
+    "research-unavailable": 0, "research-pending": 2, "research-complete": 3,
 }
 COMPARE = {"==": operator.eq, "!=": operator.ne, ">": operator.gt,
            "<": operator.lt, ">=": operator.ge, "<=": operator.le}
+COST_TABLES = {"up-add-object-cost": "object-costs", "up-add-research-cost": "research-costs"}
 MATH = {"=": lambda a, b: b, "+": operator.add, "-": operator.sub,
         "*": operator.mul, "z/": operator.floordiv, "mod": operator.mod, "min": min, "max": max,
         "/": lambda a, b: (a + b // 2) // b, "%*": lambda a, b: (a * b + 50) // 100}
@@ -81,9 +82,12 @@ def compile_rules(entries):
     rules = []
     for form in entries:
         if form[0] == "defconst":
-            if form[1] in values and values[form[1]] != int(form[2]):
+            value = int(form[2])
+            if not -32768 <= value <= 32767:
+                raise ValueError(f"Defconst outside signed 16-bit range: {form[1]} = {value}")
+            if form[1] in values and values[form[1]] != value:
                 raise ValueError(f"Conflicting defconst: {form[1]}")
-            values[form[1]] = int(form[2])
+            values[form[1]] = value
         elif form[0] == "defrule":
             arrow = form.index("=>")
             rules.append((form[1:arrow], form[arrow + 1:]))
@@ -191,16 +195,24 @@ class Snapshot:
                         self.any_ally = player
                     return True
             return False
-        if "enemies" in self.facts and args and args[0] == "focus-player":
-            focus = self.state["sn-focus-player-number"]
+        if "enemies" in self.facts and args and (args[0] == "focus-player" or
+                                                  ("player-stats" in self.facts and args[0].startswith("player-"))):
+            focus = self.state["sn-focus-player-number"] if args[0] == "focus-player" else self.value(args[0])
             if op in ("player-valid", "player-in-game"):
                 present = (focus == self.facts["player-number"] or focus in self.facts["enemies"]
                            or focus in self.facts.get("allies", ()))
                 return present and (op == "player-valid" or focus not in self.facts.get("resigned", ()))
             if op in ("players-stance", "stance-toward") and args[1] == "enemy":
                 return focus in self.facts["enemies"]
-            if op in ("players-stance", "stance-toward") and args[1] == "ally":
+            if op in ("players-stance", "stance-toward") and args[1] in ("ally", "diplomacy_stance-ally"):
                 return focus in self.facts.get("allies", ())
+            if "player-stats" in self.facts:
+                stats = self.facts["player-stats"][focus]
+                if op == "up-get-player-fact":
+                    self.state[args[-1]] = stats[args[2]]
+                    return True
+                if op == "up-allied-resource-amount":
+                    return self.compare(stats[args[1]], *args[2:])
         if op == "up-set-target-object":
             return self.duc.select(*args)
         if op == "up-get-fact":
@@ -244,6 +256,11 @@ class Snapshot:
             left = paths.get(pt, 65535)
         elif op == "up-object-data":
             left = self.duc.field(self.duc.target, self.value(args[0]))
+        elif op == "up-object-target-data" and self.duc.target is not None and self.duc.target[23] >= 0:
+            target = next((o for o in self.facts.get("objects", ()) if id(o) == self.duc.target[23]), None)
+            if target is None:
+                return False
+            left = self.duc.field(target, self.value(args[0]))
         elif op == "up-pending-objects":
             left = self.facts.get(f"up-pending-objects c: {self.duc.arg(*args[:2])}", 0)
         elif op == "up-object-type-count-total":
@@ -309,16 +326,31 @@ class Snapshot:
                     mask = self.duc.arg(kind[:2], value)
                     current = self.state.get(key, 0)
                     self.state[key] = current | mask if kind.endswith("+") else current & ~mask
-                elif op == "up-reset-cost-data":
-                    first = self.value(args[0])
-                    for address in range(first, first + 4):
-                        self.state[self.goals.get(address, str(address))] = 0
+                elif op in ("up-setup-cost-data", "up-reset-cost-data"):
+                    first = self.value(args[-1])
+                    if op == "up-setup-cost-data":
+                        self.cost_start = first
+                    if op == "up-reset-cost-data" or self.value(args[0]) == 1:
+                        for address in range(first, first + 4):
+                            self.state[self.goals.get(address, str(address))] = 0
+                    events.append(" ".join([op] + args))
+                elif op in COST_TABLES and COST_TABLES[op] in self.facts:
+                    item = self.duc.arg(*args[:2])
+                    count = self.duc.arg(*args[2:])
+                    for address, cost in enumerate(self.facts[COST_TABLES[op]][item], self.cost_start):
+                        self.state[self.goals[address]] += cost * count
                     events.append(" ".join([op] + args))
                 elif op == "up-get-indirect-goal":
                     address = self.duc.arg(*args[:2])
                     self.state[args[2]] = self.state[self.goals.get(address, str(address))]
+                elif op == "up-set-indirect-goal":
+                    address = self.duc.arg(*args[:2])
+                    self.state[self.goals.get(address, str(address))] = self.duc.arg(*args[2:])
                 elif op == "up-get-fact":
                     self.get_fact(*args)
+                elif op == "up-get-object-type-data" and "object-types" in self.facts:
+                    unit = self.duc.arg(*args[:2])
+                    self.state[args[3]] = self.facts["object-types"][unit][self.value(args[2])]
                 elif op in ("up-log-data", "up-chat-data-to-player"):
                     value = self.value(args[3]) if args[2] == "c:" else self.state[args[3]]
                     value = {"castle": 82, "watch-tower": 79, "palisade-wall": 72, "stone-wall": 117}.get(value, value)
@@ -355,8 +387,8 @@ class Snapshot:
                     self.state[args[-1]] = self.facts.get(source, -1)
                 elif op == "up-train":
                     events.append("train " + str(self.training_unit(*args)))
-                elif op == "up-tribute-to-player" and "taunts" in self.facts:
-                    target = self.state["sn-focus-player-number"] if args[0] == "focus-player" else args[0]
+                elif op == "up-tribute-to-player" and ("taunts" in self.facts or "player-stats" in self.facts):
+                    target = self.state["sn-focus-player-number"] if args[0] == "focus-player" else self.value(args[0])
                     events.append(f"tribute {target} {args[1]} {self.duc.arg(*args[2:])}")
                 elif op == "acknowledge-taunt" and "taunts" in self.facts:
                     sender = self.state["sn-focus-player-number"] if args[0] == "focus-player" else self.taunter
@@ -370,6 +402,18 @@ class Snapshot:
 
 
 class Decisions(unittest.TestCase):
+    def test_defconst_overflow_is_rejected_but_goal_literals_can_be_wider(self):
+        for value in (-32769, 32768, 2147483647):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "rim-stable-limit"):
+                compile_rules(parse(f"(defconst rim-stable-limit {value})"))
+        ai = Snapshot(script=compile_rules(parse("""
+            (defconst low -32768)
+            (defconst high 32767)
+            (defrule (up-compare-const low < high) => (up-modify-goal limit c:= 2147483647))
+        """)))
+        ai.step()
+        self.assertEqual(ai.state["limit"], 2147483647)
+
     def test_search_operands_resolve_when_the_script_loads(self):
         # DE resolves these operands even if the scenario never triggers the rule.
         native_fields = {"object-data-garrisoned", "object-data-hitpoints"}

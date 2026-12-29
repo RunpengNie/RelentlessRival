@@ -1,5 +1,6 @@
 """Civilization profiles for the DE tech trees added after Immortal v0.10f."""
 
+from collections import defaultdict
 import re
 from typing import NamedTuple
 
@@ -68,7 +69,8 @@ def aliases(constants):
     defaults = {name: constants[name] for name in sorted(REPLACEMENTS)}
     defaults.update({"farm-base": 4, "tc-extra": 2, "density": 0, "drop-price": 100,
                      "unique-slot": -1, "mounted-bows": 0, "core-line": -299, "new-civ": 0,
-                     "stable-limit": 2147483647,
+                     # DE stores defconst as signed 16-bit; INT32_MAX becomes -1 in both 6054 and 7263.
+                     "stable-limit": 32767,
                      "treb-site": 82, "raid-default": -286})
     defaults.update({f"opening-{n}": 0 for n in OPENING_RULES})
     defaults.update({name: constants[original] for name, original in TECH_RULES.values()})
@@ -104,6 +106,81 @@ def _weight_match(match):
         if profile.weights == template:
             result = f"(or {result} ({predicate} {profile.number}))"
     return result
+
+
+def _army_cells(text):
+    cells = dict(re.findall(r"\(up-modify-goal array7_(\d+) c:= (-?\d+)\)", text))
+    for index in re.findall(r"\(up-add-point array7_(\d+) array7_\1 c: -1\)", text):
+        cells[index] = cells[str(int(index) + 1)] = "0"
+    return cells
+
+
+def opening_weights(rules):
+    """Transpose the three mutually exclusive branches before the 4766 overlay."""
+    rows = defaultdict(list)
+    guards = (
+        "and (up-compare-sn 77 == 1) (up-compare-sn 75 < 120)",
+        "or (up-compare-sn 77 == 2) (and (up-compare-sn 75 >= 120) (up-compare-sn 77 == 1))",
+        "and (up-compare-sn 77 == 3) (up-compare-sn 75 < 210)",
+    )
+    initial = []
+    apply = []
+    for stage, (first, end) in enumerate(((4657, 4672), (4674, 4719), (4721, 4766))):
+        # Unspecified cells inherit 4655, not zero. The later two defaults
+        # also clear a pair with up-add-point X X c: -1.
+        default = rules[first].split("(civ-selected")[0] if not stage else rules[first - 1]
+        values = _army_cells(default)
+        start = 1200 + 16 * stage
+        base = []
+        for i in range(16):
+            source = f"c:= {values[str(i)]}" if str(i) in values else f"g:= array7_{i}"
+            base.append(f"up-modify-goal {start + i} {source}")
+        initial.append(base)
+        apply.append([f"up-modify-goal array7_{i} g:= {start + i}" for i in range(16)])
+        for text in rules[first:end]:
+            name = re.search(r"\(civ-selected (\w+)\)", text)[1]
+            actions = text.split("=>", 1)[1]
+            cells = re.findall(r"\(up-modify-goal array7_(\d+) c:= (-?\d+)\)", actions)
+            if not cells or len(cells) != actions.count("("):
+                raise ValueError(f"Unexpected army weights for {name}")
+            rows[name].extend(f"set-goal {start + int(i)} {value}" for i, value in cells)
+    if len(rows) != 45:
+        raise ValueError("Unexpected civilization count in opening table")
+    yield from (("true", line) for line in initial)
+    yield from ((f"civ-selected {name}", row) for name, row in rows.items())
+    yield from zip(guards, apply)
+
+
+def late_weights(rules):
+    """The fifth overlay can run alone or on top of the fourth."""
+    fourth = "or (up-compare-sn 77 == 4) (up-compare-sn 75 >= 210)"
+    defaults = [_army_cells(rules[n]) for n in (4767, 4814)]
+    rows, inherit = [], {}
+    for a, b in zip(rules[4768:4813], rules[4815:4860]):
+        name = re.search(r"\(civ-selected (\w+)\)", a)[1]
+        if f"(civ-selected {name})" not in b:
+            raise ValueError(f"Unpaired late army weights for {name}")
+        early, late = _army_cells(a), _army_cells(b)
+        actions = [f"set-goal {1200 + int(i)} {v}" for i, v in early.items()]
+        actions.extend(f"set-goal {1216 + int(i)} {v}" for i, v in late.items())
+        # Only a few cells are written by the fourth table but not the fifth.
+        # Their input must survive if the fourth guard was false.
+        for i in sorted(early.keys() - late.keys() - defaults[1].keys()):
+            source = inherit.setdefault((i, early[i]), 1232 + len(inherit))
+            actions.append(f"up-modify-goal {1216 + int(i)} g:= {source}")
+        rows.append((f"civ-selected {name}", actions))
+    for start, initial in zip((1200, 1216), defaults):
+        actions = []
+        for i in range(16):
+            source = f"c:= {initial[str(i)]}" if str(i) in initial else f"g:= array7_{i}"
+            actions.append(f"up-modify-goal {start + i} {source}")
+        if start == 1200:
+            actions.extend(f"up-modify-goal {slot} g:= array7_{i}" for (i, _), slot in inherit.items())
+        yield "true", actions
+    yield fourth, [f"set-goal {slot} {value}" for (_, value), slot in inherit.items()]
+    yield from rows
+    for guard, start in ((fourth, 1200), ("up-compare-sn 77 == 5", 1216)):
+        yield guard, [f"up-modify-goal array7_{i} g:= {start + i}" for i in range(16)]
 
 
 def _prepend(text, facts):
@@ -148,7 +225,7 @@ def strategy(number, text):
         # The original adds the matching old civilization's opening to zero.
         # Only new civilizations have a nonzero seed and none match old rows.
         return text.replace("(up-modify-sn 155 c:= 0)", f"(up-modify-sn 155 c:= rim-opening-{number})")
-    if 4376 <= number <= 4381 or 4657 <= number <= 4859:
+    if 4376 <= number <= 4381 or 4659 <= number <= 4703 or 4769 <= number <= 4813:
         return re.sub(r"\((civ-selected) ([a-z]+)\)", _weight_match, text)
     if 210 <= number <= 260 or 4861 <= number <= 4910 or 4954 <= number <= 4998:
         return re.sub(r"\((players-civ target) ([a-z]+)\)", _weight_match, text)

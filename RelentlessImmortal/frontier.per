@@ -1,0 +1,1187 @@
+; 6043 calls after the home check, before the field army can take the patrol.
+; Claim: 0 free, 1 scouting, 2 escort, 3 construction, 4 mining, 5 bow sweep.
+(defconst rim-tribute-focus 1409)
+(defconst rim-claim 1410)
+(defconst rim-claim-after 1411)
+(defconst rim-survey-turn 1412)
+(defconst rim-mine-index 1413)
+(defconst rim-flank-side 1414)
+(defconst rim-claim-focus 1415)
+(defconst rim-claim-until 1416)
+(defconst rim-request 1417)
+(defconst rim-metal 1418)
+(defconst rim-mine-id 1419)
+(defconst rim-vein-x 1420)
+(defconst rim-vein-y 1421)
+(defconst rim-plot-x 1422)
+(defconst rim-plot-y 1423)
+(defconst rim-axis-x 1424)
+(defconst rim-axis-y 1425)
+(defconst rim-survey-x 1426)
+(defconst rim-survey-y 1427)
+(defconst rim-checkpoint-x 1428)
+(defconst rim-checkpoint-y 1429)
+(defconst rim-avoid-x 1430)
+(defconst rim-avoid-y 1431)
+(defconst rim-avoid-until 1432)
+(defconst rim-path-known 1433)
+(defconst rim-margin 1434)
+(defconst rim-occupier 1435)
+(defconst rim-occupier-seat 1436)
+(defconst rim-occupier-x 1437)
+(defconst rim-occupier-y 1438)
+(defconst rim-driven 1439)
+(defconst rim-patrol-size 1440)
+(defconst rim-patrol-limit 1441)
+(defconst rim-patrol-dist 1442)
+(defconst rim-patrol-count 1443)
+(defconst rim-camp-ready 1444)
+(defconst rim-camp-total 1445)
+(defconst rim-ore-id 1446)
+(defconst rim-miner-a 1447)
+(defconst rim-miner-b 1448)
+(defconst rim-miner-c 1449)
+(defconst rim-work-issued 1450)
+(defconst rim-colony-x 1451)
+(defconst rim-colony-y 1452)
+(defconst rim-rampart-x 1453)
+(defconst rim-rampart-y 1454)
+(defconst rim-civic-weight 1455)
+(defconst rim-fort-weight 1456)
+(defconst rim-out-cause 1457)
+(defconst rim-out-stage 1458)
+(defconst rim-bank-wood 1459)
+(defconst rim-bank-food 1460)
+(defconst rim-ore-left 1461)
+(defconst rim-miners 1462)
+(defconst rim-station-x 1463)
+(defconst rim-station-y 1464)
+(defconst rim-recall-radius 1465)
+(defconst rim-mine-after 1466)
+(defconst rim-survey-near 1467)
+(defconst rim-roam-turn 1468)
+(defconst rim-roam-size 1469)
+(defconst rim-roam-ready 1470)
+(defconst rim-roam-back 1471)
+(defconst rim-roam-near 1472)
+(defconst rim-roam-until 1473)
+(defconst rim-patrol 13)
+(defconst rim-failed-sweep 1511)
+(defconst rim-search-x 1513)
+(defconst rim-search-y 1514)
+(defconst rim-search-min 1515)
+(defconst rim-search-max 1516)
+(defconst rim-search-radius 1517)
+
+(defrule
+    (true)
+=>
+    (up-modify-goal rim-claim-focus s:= sn-focus-player-number)
+    (set-goal rim-civic-weight 0)
+    (set-goal rim-fort-weight 0)
+    (set-goal rim-out-stage 0)
+    (up-modify-goal rim-out-cause g:= rim-claim)
+    (up-modify-goal rim-out-cause c:min 1)
+    (set-goal rim-occupier -1)
+    (set-goal rim-path-known 1)
+    (set-goal rim-roam-size 0)
+    (set-goal rim-roam-ready 0)
+    (set-goal rim-survey-near 16)
+    ; Stage a search, not a change to the worker already held by group 18.
+    (up-copy-point rim-search-x vec26)
+    (set-goal rim-search-min -2)
+    (set-goal rim-search-max 6)
+    (set-goal rim-search-radius -1)
+)
+
+(defrule
+    (or (or (up-compare-goal rim-hold > 0) (up-compare-goal rim-move > 0))
+        (or (or (up-compare-goal rim-alert > 0) (building-type-count town-center == 0))
+            (or (goal rim-watch 0) (up-timer-status rim-defend-timer == timer-running))))
+=>
+    (up-jump-direct c: 8160)
+)
+
+; Alternate the two approaches, not just the nearest tile of the home mine.
+; With no sighted resource the scout gets only a geometric waypoint.
+(defrule
+    (goal rim-claim 0)
+    (up-compare-goal rim-time g:>= rim-claim-after)
+    (or (goal rim-volley-id -1) (up-compare-goal rim-worker-min < 7))
+    (goal rim-raid-state 0)
+    (goal rim-push-open 0)
+    (goal rim-plan 0)
+    (unit-type-count villager >= 22)
+    (soldier-count > 0)
+    (or (current-age >= castle-age) (or (current-age-time >= 90)
+        (up-research-status c: ri-castle-age == research-pending)))
+=>
+    (up-modify-goal rim-claim-after g:= rim-time)
+    (up-modify-goal rim-claim-after c:+ 10)
+    (up-get-point position-center rim-axis-x)
+    (up-get-point-distance rim-home-x rim-axis-x rim-patrol-limit)
+    (up-modify-goal rim-patrol-limit c:+ 10)
+    (up-modify-goal rim-patrol-limit c:max 36)
+    (up-modify-goal rim-patrol-limit c:min 56)
+    (up-copy-point rim-survey-x rim-home-x)
+    (up-lerp-tiles rim-survey-x rim-axis-x c: 24)
+    (up-cross-tiles rim-survey-x rim-axis-x g: rim-flank-side)
+    (up-bound-point rim-survey-x rim-survey-x)
+    (set-goal rim-metal 3)
+    (set-goal rim-request 1)
+    (set-goal rim-patrol-size 1)
+    (set-goal rim-mine-id -1)
+    (set-goal rim-out-stage 1)
+    (up-jump-direct c: 7835)
+)
+
+(defrule
+    (goal rim-out-stage 1)
+    (or (current-age == feudal-age) (and (goal rim-request 5) (goal rim-metal 3)))
+    (goal rim-survey-turn 1)
+=>
+    (set-goal rim-metal 2)
+)
+
+(defrule
+    (goal rim-out-stage 1)
+    (current-age == feudal-age)
+    (goal rim-survey-turn 2)
+=>
+    (set-goal rim-metal -1)
+    (up-find-remote c: 285 c: 16)
+    (up-remove-objects search-remote 17 > 0)
+)
+
+(defrule
+    (goal rim-out-stage 1)
+    (up-compare-goal rim-metal > 0)
+=>
+    (up-filter-status c: 3 c: 0)
+    (up-find-resource g: rim-metal c: 60)
+    (up-remove-objects search-remote 16 < 200)
+)
+
+(defrule
+    (goal rim-out-stage 1)
+    (up-compare-goal rim-avoid-until g:> rim-time)
+=>
+    (up-set-target-point rim-avoid-x)
+    (up-remove-objects search-remote 44 <= 7)
+)
+
+(defrule
+    (goal rim-out-stage 1)
+=>
+    (up-modify-goal rim-survey-turn c:+ 1)
+    (up-set-target-point rim-survey-x)
+    (up-remove-objects search-remote 20 != 0)
+    (up-clean-search search-remote 44 1)
+    (up-get-search-state rim-local)
+    (up-copy-point rim-vein-x rim-survey-x)
+)
+
+(defrule
+    (goal rim-out-stage 1)
+    (up-compare-goal rim-remote > 0)
+    (up-modify-goal rim-mine-index g:mod rim-remote)
+    (up-set-target-object search-remote g: rim-mine-index)
+    (up-modify-goal rim-mine-index c:+ 1)
+    (up-get-object-data 8 rim-axis-x)
+    (up-get-object-data 9 rim-axis-y)
+    (up-point-explored rim-axis-x != 0)
+=>
+    (up-copy-point rim-vein-x rim-axis-x)
+    (up-get-object-data 0 rim-mine-id)
+)
+
+(defrule
+    (goal rim-out-stage 1)
+    (current-age >= castle-age)
+    (goal rim-request 1)
+    (goal rim-volley-id -1)
+    (goal rim-metal 3)
+    (up-compare-goal rim-mine-id > 0)
+    (unit-type-count villager >= 26)
+    (soldier-count >= 9)
+    (or (building-type-count town-center >= 2) (current-age-time >= 180))
+    (up-compare-goal rim-time g:>= rim-mine-after)
+    (up-compare-goal rim-time g:>= rim-counter-until)
+=>
+    (set-goal rim-request 2)
+    (up-get-fact 13 0 rim-patrol-size)
+    (up-modify-goal rim-patrol-size c:- 7)
+    (up-modify-goal rim-patrol-size c:max 2)
+    (up-modify-goal rim-patrol-size c:min 4)
+)
+
+(defrule
+    (goal rim-claim 0)
+    (goal rim-out-stage 0)
+=>
+    (up-jump-direct c: 8166)
+)
+
+(defrule
+    (up-compare-goal rim-claim > 0)
+    (up-compare-goal rim-time g:>= rim-claim-until)
+=>
+    (set-goal rim-out-cause 2)
+    (up-jump-direct c: 8160)
+)
+
+(defrule
+    (true)
+=>
+    (up-full-reset-search)
+    (up-set-target-point rim-vein-x)
+    (up-filter-distance c: -1 c: 7)
+    (up-find-local c: town-center c: 1)
+    (up-find-local s: 171 c: 1)
+    (up-filter-status c: 2 c: 1)
+    (up-find-status-local c: town-center c: 1)
+    (up-find-status-local s: 171 c: 1)
+    (up-get-search-state rim-local)
+    (up-modify-goal rim-camp-ready g:= rim-local)
+    (up-filter-status c: 0 c: 0)
+    (up-find-status-local c: town-center-foundation c: 1)
+    (up-find-status-local s: 171 c: 1)
+    (up-get-search-state rim-local)
+    (up-modify-goal rim-camp-total g:= rim-local)
+    (up-reset-search 1 1 0 0)
+    (up-find-local c: villager-class c: 40)
+    (up-remove-objects search-local 17 > 0)
+    (up-remove-objects search-local 71 != 3)
+    (up-get-search-state rim-local)
+    (up-modify-goal rim-miners g:= rim-local)
+    (up-copy-point rim-checkpoint-x rim-vein-x)
+    (set-goal rim-margin 16)
+    (set-strategic-number sn-focus-player-number 1)
+    (set-goal rim-remote 0)
+)
+
+(defrule
+    (goal rim-claim 0)
+    (up-compare-goal rim-camp-total > 0)
+    (or (up-compare-goal rim-request != 2) (or (goal rim-camp-ready 0) (up-compare-goal rim-miners > 0)))
+=>
+    (set-goal rim-out-cause 7)
+    (up-copy-point rim-avoid-x rim-vein-x)
+    (up-modify-goal rim-avoid-until g:= rim-time)
+    (up-modify-goal rim-avoid-until c:+ 80)
+    (up-jump-direct c: 8165)
+)
+
+(defrule
+    (goal rim-claim 0)
+=>
+    (up-copy-point rim-plot-x rim-vein-x)
+    (up-lerp-tiles rim-plot-x rim-home-x c: 3)
+    (up-bound-point rim-plot-x rim-plot-x)
+    (up-copy-point rim-station-x rim-plot-x)
+    (set-goal rim-roam-back 0)
+    (up-get-point-distance rim-home-x rim-plot-x rim-patrol-dist)
+    (up-modify-goal rim-patrol-dist c:+ 8)
+    (up-modify-goal rim-recall-radius g:= rim-patrol-dist)
+    (set-goal rim-driven -1)
+    (set-goal rim-miner-a -1)
+    (set-goal rim-miner-b -1)
+    (set-goal rim-miner-c -1)
+    (set-goal rim-work-issued 0)
+)
+
+; Check the patch and each ten-tile segment against every opponent.
+; An exposed miner can be contested, not a defended enemy camp.
+(defrule
+    (goal rim-request 2)
+    (player-valid focus-player)
+    (player-in-game focus-player)
+    (stance-toward focus-player enemy)
+    (players-stance focus-player enemy)
+=>
+    (up-full-reset-search)
+    (up-set-target-point rim-vein-x)
+    (up-filter-distance c: -1 c: 4)
+    (up-find-remote c: 904 c: 12)
+    (up-remove-objects search-remote 71 != 3)
+    (up-remove-objects search-remote 10 <= 0)
+    (up-remove-objects search-remote 17 > 0)
+    (up-clean-search search-remote 44 1)
+    (up-get-search-state rim-local)
+)
+
+(defrule
+    (goal rim-request 2)
+    (up-compare-goal rim-remote > 0)
+    (up-set-target-object search-remote c: 0)
+    (up-get-object-data 8 rim-occupier-x)
+    (up-get-object-data 9 rim-occupier-y)
+    (up-point-explored rim-occupier-x == 15)
+=>
+    (up-get-object-data 0 rim-occupier)
+    (up-get-object-data 20 rim-occupier-seat)
+)
+
+(defrule
+    (player-valid focus-player)
+    (player-in-game focus-player)
+    (stance-toward focus-player enemy)
+=>
+    (up-full-reset-search)
+    (up-set-target-point rim-checkpoint-x)
+    (up-filter-distance c: -1 g: rim-margin)
+    (up-find-remote c: castle c: 1)
+    (up-find-remote c: 952 c: 1)
+    (up-find-remote c: town-center c: 1)
+    (up-find-remote c: 1665 c: 1)
+    (up-find-remote c: 1806 c: 1)
+    (up-filter-status c: 2 c: 1)
+    (up-find-status-remote c: castle c: 1)
+    (up-find-status-remote c: 952 c: 1)
+    (up-find-status-remote c: town-center c: 1)
+    (up-find-status-remote c: 1665 c: 1)
+    (up-find-status-remote c: 1806 c: 1)
+    (up-filter-include 6 -1 -1 -1)
+    (up-find-remote c: -1 c: 4)
+    (up-reset-search 0 0 1 0)
+    (up-filter-include 4 -1 -1 -1)
+    (up-find-remote c: -1 c: 24)
+    (up-remove-objects search-remote 17 > 0)
+    (up-remove-objects search-remote 10 <= 0)
+    (up-get-search-state rim-local)
+)
+
+(defrule
+    (up-compare-sn sn-focus-player-number != my-player-number)
+    (player-valid focus-player)
+    (player-in-game focus-player)
+    (stance-toward focus-player ally)
+    (up-compare-goal rim-claim < 3)
+=>
+    (up-full-reset-search)
+    (up-set-target-point rim-vein-x)
+    (up-filter-distance c: -1 c: 7)
+    (up-find-remote c: town-center c: 1)
+    (up-find-remote c: mule-cart c: 1)
+    (up-find-remote c: 584 c: 1)
+    (up-find-remote c: 2556 c: 1)
+    (up-filter-status c: 2 c: 1)
+    (up-find-status-remote c: town-center c: 1)
+    (up-find-status-remote c: mule-cart c: 1)
+    (up-find-status-remote c: 584 c: 1)
+    (up-find-status-remote c: 2556 c: 1)
+    (up-filter-status c: 0 c: 0)
+    (up-find-status-remote c: town-center-foundation c: 1)
+    (up-find-status-remote c: mule-cart c: 1)
+    (up-find-status-remote c: 584 c: 1)
+    (up-find-status-remote c: 2556 c: 1)
+    (up-get-search-state rim-local)
+)
+
+(defrule
+    (up-compare-goal rim-remote > 0)
+=>
+    (set-goal rim-out-cause 3)
+    (up-copy-point rim-avoid-x rim-vein-x)
+    (up-modify-goal rim-avoid-until g:= rim-time)
+    (up-modify-goal rim-avoid-until c:+ 80)
+    (up-jump-direct c: 8160)
+)
+
+(defrule
+    (up-point-explored rim-checkpoint-x == 0)
+=>
+    (set-goal rim-path-known 0)
+)
+
+(defrule
+    (player-valid focus-player)
+    (player-in-game focus-player)
+    (stance-toward focus-player enemy)
+    (up-point-distance rim-checkpoint-x rim-home-x > 12)
+=>
+    (up-lerp-tiles rim-checkpoint-x rim-home-x c: 10)
+    (set-goal rim-margin 13)
+    (up-jump-direct c: 8119)
+)
+
+(defrule
+    (up-compare-sn sn-focus-player-number < 8)
+=>
+    (up-modify-sn sn-focus-player-number c:+ 1)
+    (up-copy-point rim-checkpoint-x rim-vein-x)
+    (set-goal rim-margin 16)
+    (set-goal rim-remote 0)
+    (up-jump-direct c: 8117)
+)
+
+; 7836 has already staged the archers, without setting any tags.
+; Only a spare mobile escort can commission a mining camp.
+(defrule
+    (goal rim-claim 0)
+    (up-compare-goal rim-request != 5)
+=>
+    (up-full-reset-search)
+    (up-set-target-point rim-home-x)
+    (up-filter-distance c: -1 c: 20)
+    (up-find-local c: scout-cavalry-line c: 16)
+    (up-find-local c: 947 c: 12)
+    (up-find-local c: rim-eagle-scout-line c: 12)
+    (up-remove-objects search-local 5 > 605)
+    (up-create-group 0 0 c: rim-patrol)
+)
+
+(defrule
+    (goal rim-claim 0)
+    (goal rim-request 2)
+=>
+    ; Do not march onto a building footprint, including an existing camp.
+    (up-cross-tiles rim-station-x rim-vein-x c: 3)
+    (up-bound-point rim-station-x rim-station-x)
+    (up-find-local c: cavalry-class c: 24)
+    (up-find-local c: infantry-class c: 24)
+    (up-remove-objects search-local 13 < 110)
+    (up-remove-objects search-local 5 != -1)
+    (up-remove-objects search-local 12 > 1)
+    (up-clean-search search-local -1 0)
+    (up-create-group 0 0 c: rim-patrol)
+    (up-modify-goal rim-mine-after g:= rim-time)
+    (up-modify-goal rim-mine-after c:+ 120)
+)
+
+(defrule
+    (goal rim-claim 0)
+=>
+    (up-full-reset-search)
+    (up-set-group search-local c: rim-patrol)
+    (up-reset-group c: rim-patrol)
+    (up-remove-objects search-local 73 >= 7)
+    (up-remove-objects search-local 5 == 600)
+    (up-remove-objects search-local 5 == 601)
+    (up-remove-objects search-local 24 >= 0)
+    (up-remove-objects search-local 23 > 0)
+    (up-remove-objects search-local 35 > 0)
+    (up-remove-objects search-local 17 > 0)
+    (up-remove-objects search-local 10 < 20)
+    (up-remove-objects search-local 81 == 1744)
+    (up-remove-objects search-local 81 == 1923)
+    (up-remove-objects search-local 0 g:== rim-wild-victim)
+    (up-clean-search search-local -1 0)
+    (up-clean-search search-local 13 2)
+    (up-remove-objects search-local -1 >= 8)
+    (up-set-target-point rim-station-x)
+    (up-get-search-state rim-local)
+    (up-modify-goal rim-slot g:= rim-local)
+)
+
+(defrule
+    (goal rim-claim 0)
+    (up-compare-goal rim-slot > 0)
+    (up-modify-goal rim-slot c:- 1)
+    (up-set-target-object search-local g: rim-slot)
+    (up-get-object-data 44 rim-patrol-limit)
+    (up-modify-goal rim-patrol-limit c:+ 8)
+    (up-path-distance rim-station-x 1 g:> rim-patrol-limit)
+=>
+    (up-remove-objects search-local -1 g:== rim-slot)
+    (up-get-search-state rim-local)
+)
+
+(defrule
+    (goal rim-claim 0)
+    (up-compare-goal rim-slot > 0)
+=>
+    (up-jump-rule -2)
+)
+
+(defrule
+    (goal rim-claim 0)
+    (or (up-compare-goal rim-local g:< rim-request)
+        (or (and (goal rim-request 1) (or (up-compare-goal rim-time g:< rim-counter-until)
+                                         (up-compare-goal rim-volley-id > 0)))
+            (and (goal rim-request 5)
+                 (or (goal rim-path-known 0) (up-point-explored rim-station-x == 0)))))
+=>
+    (up-jump-direct c: 8165)
+)
+
+(defrule
+    (goal rim-claim 0)
+=>
+    (up-remove-objects search-local -1 g:>= rim-patrol-size)
+    (up-get-search-state rim-local)
+    (up-create-group 0 0 c: rim-patrol)
+    (up-modify-group-flag 1 c: rim-patrol)
+    (up-target-point rim-station-x action-move formation-stagger stance-stand-ground)
+    (up-modify-goal rim-claim g:= rim-request)
+    (up-modify-goal rim-claim-until g:= rim-time)
+    (up-modify-goal rim-claim-until c:+ 80)
+    (up-log-data 0 "RI:P%d:PATROL" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:STAGE=%d" g: rim-claim)
+    (up-log-data 0 "RI:RESOURCE=%d" g: rim-metal)
+    (up-log-data 0 "RI:GROUP=%d" g: rim-local)
+    (up-log-data 0 "RI:MINE=%d" g: rim-mine-id)
+    (up-log-data 0 "RI:X=%d" g: rim-station-x)
+    (up-log-data 0 "RI:Y=%d" g: rim-station-y)
+    (up-jump-direct c: 8166)
+)
+
+(defrule
+    (true)
+=>
+    (up-full-reset-search)
+    (up-set-target-point rim-plot-x)
+    (up-set-group search-local c: rim-patrol)
+    (up-remove-objects search-local 20 != my-player-number)
+    (up-remove-objects search-local 73 != rim-patrol)
+    (up-remove-objects search-local 17 > 0)
+    (up-remove-objects search-local 10 <= 0)
+    (up-remove-objects search-local 35 > 0)
+    (up-clean-search search-local 44 1)
+    (up-get-search-state rim-local)
+    (up-modify-goal rim-patrol-count g:= rim-local)
+    (up-jump-direct c: 7839)
+)
+
+(defrule
+    (or (up-compare-goal rim-patrol-count g:< rim-request)
+        (and (or (up-compare-goal rim-claim >= 3) (goal rim-work-issued 1))
+             (or (up-compare-goal rim-local < 2) (up-point-explored rim-vein-x != 15))))
+=>
+    (set-goal rim-out-cause 4)
+    (up-jump-direct c: 8160)
+)
+
+(defrule
+    (goal rim-claim 1)
+    (up-compare-goal rim-local > 0)
+    (up-point-explored rim-vein-x == 15)
+=>
+    (set-goal rim-out-cause 0)
+    (up-jump-direct c: 8160)
+)
+
+(defrule
+    (up-compare-goal rim-driven > 0)
+    (or (up-compare-goal rim-occupier g:!= rim-driven) (up-compare-goal rim-local < 2))
+=>
+    (up-set-group search-local c: rim-patrol)
+    (up-remove-objects search-local 20 != my-player-number)
+    (up-remove-objects search-local 73 != rim-patrol)
+    (up-remove-objects search-local 17 > 0)
+    (up-target-point rim-station-x action-move -1 stance-stand-ground)
+    (set-goal rim-driven -1)
+    (up-jump-direct c: 8166)
+)
+
+(defrule
+    (or (goal rim-claim 1) (up-compare-goal rim-local < 2))
+=>
+    (up-jump-direct c: 8166)
+)
+
+; Check the way back before contesting a mine as well as before sending workers.
+(defrule
+    (or (goal rim-path-known 0) (or (up-point-explored rim-vein-x != 15)
+        (up-point-explored rim-plot-x != 15)))
+=>
+    (up-jump-direct c: 8166)
+)
+
+(defrule
+    (up-set-target-object search-local c: 0)
+    (up-path-distance rim-home-x 0 g:> rim-patrol-dist)
+=>
+    (set-goal rim-out-cause 5)
+    (up-jump-direct c: 8160)
+)
+
+(defrule
+    (up-compare-goal rim-occupier > 0)
+    (goal rim-driven -1)
+    (up-set-target-object search-local c: 0)
+    (up-path-distance rim-occupier-x 0 <= 12)
+    (up-modify-sn sn-focus-player-number g:= rim-occupier-seat)
+    (player-in-game focus-player)
+    (stance-toward focus-player enemy)
+    (players-stance focus-player enemy)
+    (up-add-object-by-id search-remote g: rim-occupier)
+    (up-set-target-object search-remote c: 0)
+    (up-object-data 20 g:== rim-occupier-seat)
+    (up-object-data 2 == 904)
+    (up-object-data 71 == 3)
+    (up-point-explored rim-occupier-x == 15)
+=>
+    (up-target-objects 1 action-default -1 stance-stand-ground)
+    (up-modify-goal rim-driven g:= rim-occupier)
+    (up-log-data 0 "RI:P%d:MINECHASE" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:VICTIM=%d" g: rim-occupier)
+    (up-log-data 0 "RI:GROUP=%d" g: rim-local)
+)
+
+(defrule
+    (up-compare-goal rim-occupier > 0)
+=>
+    (up-jump-direct c: 8166)
+)
+
+(defrule
+    (true)
+=>
+    (up-full-reset-search)
+    (up-set-target-point rim-vein-x)
+    (up-filter-distance c: -1 c: 4)
+    (up-filter-status c: 3 c: 0)
+    (up-find-resource c: 3 c: 16)
+    (up-remove-objects search-remote 20 != 0)
+    (up-remove-objects search-remote 16 <= 0)
+    (up-clean-search search-remote 44 1)
+    (up-get-search-state rim-local)
+    (set-goal rim-ore-id -1)
+)
+
+(defrule
+    (up-compare-goal rim-remote > 0)
+    (up-set-target-object search-remote c: 0)
+    (up-get-object-data 8 rim-axis-x)
+    (up-get-object-data 9 rim-axis-y)
+    (up-point-explored rim-axis-x == 15)
+=>
+    (up-get-object-data 0 rim-ore-id)
+    (up-get-object-data 16 rim-ore-left)
+)
+
+(defrule
+    (or (goal rim-ore-id -1) (and (or (goal rim-claim 4) (goal rim-work-issued 1)) (goal rim-camp-ready 0)))
+=>
+    (set-goal rim-out-cause 6)
+    (up-jump-direct c: 8160)
+)
+
+; Check actual work separately from the train of orders leading up to it.
+(defrule
+    (up-compare-goal rim-camp-ready > 0)
+=>
+    (up-filter-distance c: -1 c: 7)
+    (up-find-local c: villager-class c: 40)
+    (up-remove-objects search-local 17 > 0)
+    (up-remove-objects search-local 71 != 3)
+    (up-remove-objects search-local 16 <= 0)
+    (up-get-search-state rim-local)
+    (set-goal rim-out-stage 2)
+)
+
+(defrule
+    (goal rim-out-stage 2)
+    (up-compare-goal rim-local > 0)
+    (up-compare-goal rim-claim < 4)
+=>
+    (set-goal rim-claim 4)
+    (set-goal rim-recall-radius 9)
+    (up-modify-goal rim-claim-until g:= rim-time)
+    (up-modify-goal rim-claim-until c:+ 120)
+    (up-log-data 0 "RI:P%d:OUTGOLD" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:GROUP=%d" g: rim-local)
+    (up-log-data 0 "RI:X=%d" g: rim-vein-x)
+    (up-log-data 0 "RI:Y=%d" g: rim-vein-y)
+)
+
+(defrule
+    (goal rim-claim 4)
+    (up-compare-goal rim-local > 0)
+    (goal rim-plan 0)
+    (up-compare-goal rim-ore-left >= 200)
+=>
+    (up-copy-point rim-rampart-x rim-vein-x)
+    (up-lerp-tiles rim-rampart-x rim-home-x c: 6)
+    (up-bound-point rim-rampart-x rim-rampart-x)
+    (up-full-reset-search)
+    (up-set-target-point rim-rampart-x)
+    (up-filter-distance c: -1 c: 11)
+    (up-find-local c: castle c: 1)
+    (up-reset-search 1 0 0 0)
+    (up-filter-status c: 2 c: 1)
+    (up-find-status-local c: castle c: 1)
+    (up-reset-search 1 0 0 0)
+    (up-filter-status c: 0 c: 0)
+    (up-find-status-local c: castle c: 1)
+    (up-set-target-point rim-vein-x)
+    (up-filter-distance c: -1 c: 9)
+    (up-filter-status c: 2 c: 0)
+    (up-find-resource c: 1 c: 8)
+    (up-filter-status c: 3 c: 0)
+    (up-find-resource c: 2 c: 8)
+    (up-remove-objects search-remote 20 != 0)
+    (up-remove-objects search-remote 16 <= 0)
+    (up-clean-search search-remote 44 1)
+    (up-get-search-state rim-local)
+    (set-goal rim-out-stage 3)
+)
+
+(defrule
+    (goal rim-out-stage 3)
+    (goal rim-local 0)
+    (up-point-explored rim-rampart-x == 15)
+    (up-point-distance rim-rampart-x rim-plot-x <= 5)
+=>
+    (set-goal rim-fort-weight 100)
+)
+
+(defrule
+    (goal rim-out-stage 3)
+    (up-compare-goal rim-remote >= 3)
+    (up-set-target-object search-remote c: 0)
+    (up-get-object-data 8 rim-colony-x)
+    (up-get-object-data 9 rim-colony-y)
+    (up-point-explored rim-colony-x == 15)
+=>
+    (set-goal rim-civic-weight 100)
+)
+
+(defrule
+    (or (or (unit-type-count villager < 26) (up-compare-goal rim-plan > 0))
+        (or (goal rim-claim 4) (or (goal rim-work-issued 1)
+        (or (and (up-compare-goal rim-camp-ready > 0) (up-compare-goal rim-miners > 0))
+            (and (goal rim-camp-ready 0) (or (goal rim-claim 3) (up-compare-goal rim-camp-total > 0)))))))
+=>
+    (up-jump-direct c: 8166)
+)
+
+; Free hands first; empty woodcutters or gold miners may join, never
+; builders, farmers, hunters, occupied military or the lure pair.
+(defrule
+    (true)
+=>
+    (up-reset-search 1 1 0 0)
+    (up-reset-filters)
+    (up-set-target-point rim-home-x)
+    (up-filter-distance c: -1 c: 16)
+    (up-find-local c: villager-class c: 120)
+    (up-remove-objects search-local 5 != -1)
+    (up-remove-objects search-local 24 >= 0)
+    (up-remove-objects search-local 23 > 0)
+    (up-remove-objects search-local 71 >= 0)
+    (up-reset-search 1 0 0 0)
+    (up-filter-include 3 609 -1 -1)
+    (up-find-local c: villager-class c: 120)
+    (up-remove-objects search-local 71 == 0)
+    (up-remove-objects search-local 71 == 2)
+    (up-remove-objects search-local 17 > 0)
+    (up-remove-objects search-local 35 > 0)
+    (up-remove-objects search-local 73 >= 5)
+    (up-remove-objects search-local 16 > 0)
+    (up-remove-objects search-local 10 < 20)
+    (up-remove-objects search-local 0 g:== rim-bird-a)
+    (up-remove-objects search-local 0 g:== rim-bird-b)
+    (up-set-target-point rim-plot-x)
+    (up-clean-search search-local -1 0)
+    (up-clean-search search-local 44 1)
+    (up-remove-objects search-local -1 >= 8)
+    (up-get-search-state rim-local)
+    (up-modify-goal rim-slot g:= rim-local)
+)
+
+(defrule
+    (up-compare-goal rim-slot > 0)
+    (up-modify-goal rim-slot c:- 1)
+    (up-set-target-object search-local g: rim-slot)
+    (up-get-object-data 44 rim-patrol-limit)
+    (up-modify-goal rim-patrol-limit c:+ 8)
+    (or (up-path-distance rim-plot-x 0 g:> rim-patrol-limit)
+        (up-path-distance rim-vein-x 0 g:> rim-patrol-limit))
+=>
+    (up-remove-objects search-local -1 g:== rim-slot)
+    (up-get-search-state rim-local)
+)
+
+(defrule
+    (up-compare-goal rim-slot > 0)
+=>
+    (up-jump-rule -2)
+)
+
+; SN 171 selects a camp, mule cart or shared settlement. Rule 6966 saved
+; the mandatory budget before the host released its escrow and reused it.
+(defrule
+    (goal rim-claim 2)
+    (goal rim-camp-total 0)
+    (up-compare-goal rim-local > 0)
+    (up-compare-goal rim-ore-left >= 200)
+    (up-compare-goal rim-save-wood == 0)
+    (up-compare-goal rim-ram-priority == 0)
+    (up-compare-goal rim-treb-save == 0)
+    (up-timer-status rim-site-timer != timer-running)
+    (or (up-timer-status rim-retry-timer != timer-running) (up-compare-goal rim-retry-kind s:!= 171))
+    (up-pending-objects s: 171 == 0)
+    (not (up-pending-placement s: 171))
+=>
+    (up-full-reset-search)
+    (up-find-local s: 171 c: 240)
+    (up-reset-search 1 0 0 0)
+    (up-filter-status c: 2 c: 1)
+    (up-find-status-local s: 171 c: 240)
+    (up-clean-search search-local -1 0)
+    (up-get-search-state rim-local)
+    (up-modify-goal rim-done g:= rim-local)
+    (up-set-target-point rim-plot-x)
+    (up-remove-objects search-local 44 > 7)
+    (up-filter-distance c: -1 c: 5)
+    (up-find-local c: 903 c: 1)
+    (up-filter-status c: 0 c: 0)
+    (up-reset-search 1 0 0 0)
+    (up-find-status-local c: 903 c: 1)
+    (up-get-search-state rim-local)
+    (set-goal rim-out-stage 5)
+)
+
+(defrule
+    (goal rim-out-stage 5)
+    (up-compare-goal rim-bank-wood > 0)
+    (wood-amount g:>= rim-bank-wood)
+    (or (up-compare-sn 171 != 1808) (food-amount g:>= rim-bank-food))
+    (up-object-type-count-total s: 171 g:== rim-done)
+    (or (up-compare-sn 171 != 2556) (and (goal rim-local 0) (up-compare-goal rim-done < 8)))
+    (up-can-build rim-no-escrow s: 171)
+    (up-can-build-line rim-no-escrow rim-plot-x s: 171)
+=>
+    (up-copy-point rim-retry-x rim-plot-x)
+    (up-modify-goal rim-retry-kind s:= 171)
+    (enable-timer rim-retry-timer 10)
+    (up-build-line rim-plot-x rim-plot-x s: 171)
+    (enable-timer rim-site-timer 45)
+    (set-goal rim-claim 3)
+    (up-modify-goal rim-claim-until g:= rim-time)
+    (up-modify-goal rim-claim-until c:+ 95)
+    (up-log-data 0 "RI:P%d:OUTCAMP" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:MINE=%d" g: rim-ore-id)
+    (up-log-data 0 "RI:X=%d" g: rim-plot-x)
+    (up-log-data 0 "RI:Y=%d" g: rim-plot-y)
+    (up-jump-direct c: 8166)
+)
+
+(defrule
+    (or (goal rim-camp-ready 0) (goal rim-local 0))
+=>
+    (up-jump-direct c: 8166)
+)
+
+(defrule
+    (up-set-target-object search-local c: 0)
+=>
+    (up-get-object-data 0 rim-miner-a)
+    (up-modify-goal rim-miner-b g:= rim-miner-a)
+    (up-modify-goal rim-miner-c g:= rim-miner-a)
+    (up-remove-objects search-local -1 >= 3)
+    (up-get-search-state rim-local)
+)
+
+(defrule
+    (up-set-target-object search-local c: 1)
+=>
+    (up-get-object-data 0 rim-miner-b)
+)
+
+(defrule
+    (up-set-target-object search-local c: 2)
+=>
+    (up-get-object-data 0 rim-miner-c)
+)
+
+(defrule
+    (up-set-target-object search-remote c: 0)
+    (up-object-data 0 g:== rim-ore-id)
+    (up-object-data 20 == 0)
+=>
+    (up-target-objects 1 action-default -1 -1)
+    (set-goal rim-work-issued 1)
+    ; The time spent waiting for a foundation isn't the miners' travel time.
+    (up-modify-goal rim-claim-until g:= rim-time)
+    (up-modify-goal rim-claim-until c:+ 90)
+    (up-log-data 0 "RI:P%d:OUTWORK" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:GROUP=%d" g: rim-local)
+    (up-log-data 0 "RI:MINE=%d" g: rim-ore-id)
+    (up-jump-direct c: 8166)
+)
+
+; Release only owned survivors. The tags must be cleared even if the
+; destination is cut off or the player has already issued a new order.
+(defrule
+    (up-compare-goal rim-claim > 0)
+=>
+    (up-full-reset-search)
+    (up-set-group search-local c: rim-patrol)
+    (up-remove-objects search-local 20 != my-player-number)
+    (up-remove-objects search-local 73 != rim-patrol)
+    (up-create-group 0 0 c: rim-patrol)
+    (up-modify-group-flag 0 c: rim-patrol)
+    (up-reset-group c: rim-patrol)
+    (up-remove-objects search-local 17 > 0)
+    (up-remove-objects search-local 10 <= 0)
+    (up-get-search-state rim-local)
+)
+
+(defrule
+    (up-compare-goal rim-claim > 0)
+    (goal rim-move 0)
+    (or (up-compare-goal rim-claim != 5) (goal rim-roam-back 0))
+    (up-compare-goal rim-local > 0)
+    (up-set-target-object search-local c: 0)
+    (up-path-distance rim-home-x 0 < 65535)
+=>
+    (up-target-point rim-home-x action-move -1 stance-defensive)
+)
+
+(defrule
+    (up-compare-goal rim-claim >= 2)
+    (up-compare-goal rim-out-cause > 0)
+    (goal rim-move 0)
+    (goal rim-work-issued 1)
+    (not (and (goal rim-claim 4) (goal rim-out-cause 2)))
+=>
+    (up-full-reset-search)
+    (up-add-object-by-id search-local g: rim-miner-a)
+    (up-add-object-by-id search-local g: rim-miner-b)
+    (up-add-object-by-id search-local g: rim-miner-c)
+    (up-remove-objects search-local 20 != my-player-number)
+    (up-remove-objects search-local 2 != 904)
+    (up-remove-objects search-local 17 > 0)
+    (up-remove-objects search-local 10 <= 0)
+    (up-remove-objects search-local 73 >= 5)
+    (up-remove-objects search-local 5 == 602)
+    (up-remove-objects search-local 71 == 0)
+    (up-remove-objects search-local 71 == 1)
+    (up-remove-objects search-local 71 == 2)
+    (up-clean-search search-local -1 0)
+    (up-set-target-point rim-vein-x)
+    (up-remove-objects search-local 44 g:> rim-recall-radius)
+    (up-set-target-point rim-home-x)
+    (up-remove-objects search-local 44 <= 8)
+    (up-get-search-state rim-local)
+    (set-goal rim-out-stage 4)
+)
+
+(defrule
+    (goal rim-out-stage 4)
+    (up-compare-goal rim-local > 0)
+    (up-set-target-object search-local c: 0)
+    (up-path-distance rim-home-x 0 < 65535)
+=>
+    (up-target-point rim-home-x action-move -1 -1)
+    (up-log-data 0 "RI:P%d:OUTBACK" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:GROUP=%d" g: rim-local)
+    (up-log-data 0 "RI:CAUSE=%d" g: rim-out-cause)
+)
+
+(defrule
+    (up-compare-goal rim-claim > 0)
+=>
+    (up-log-data 0 "RI:P%d:PATROLEND" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:STAGE=%d" g: rim-claim)
+    (up-log-data 0 "RI:CAUSE=%d" g: rim-out-cause)
+    (up-modify-goal rim-claim-after g:= rim-time)
+    (up-modify-goal rim-claim-after c:+ 12)
+    (up-copy-point rim-avoid-x rim-vein-x)
+    (up-modify-goal rim-avoid-until g:= rim-time)
+    (up-modify-goal rim-avoid-until c:+ 80)
+    (set-goal rim-claim 0)
+    (set-goal rim-out-stage 6)
+)
+
+; No orders were issued: restart once without bows. Recheck the mine
+; and the whole route instead of sending guards to a failed raid target.
+(defrule
+    (goal rim-out-stage 1)
+    (goal rim-claim 0)
+    (goal rim-request 5)
+=>
+    (up-reset-group c: rim-patrol)
+    (up-modify-goal rim-failed-sweep g:= rim-time)
+    (set-goal rim-claim-after 0)
+    (up-modify-sn sn-focus-player-number g:= rim-claim-focus)
+    (up-jump-direct c: 8102)
+)
+
+(defrule
+    (true)
+=>
+    (up-full-reset-search)
+    (up-modify-sn sn-focus-player-number g:= rim-claim-focus)
+    (up-jump-direct c: 6044)
+)
+
+; 7835-7838: use spare bows to find workers before assigning a mine guard.
+; Do not break the first ram's escort or the skirmisher line.
+(defrule
+    (current-age >= castle-age)
+    (soldier-count >= 12)
+    (up-compare-goal rim-road-id <= 0)
+    (goal rim-ram-priority 0)
+    (goal rim-wave 0)
+=>
+    (up-full-reset-search)
+    (up-set-target-point rim-home-x)
+    (up-filter-distance c: -1 c: 26)
+    (up-filter-include 4 -1 -1 -1)
+    (up-find-local c: archery-class c: 60)
+    (up-find-local c: cavalry-archer-class c: 40)
+    (up-remove-objects search-local 81 == 7)
+    (up-remove-objects search-local 81 == 6)
+    (up-remove-objects search-local 81 == 1155)
+    (up-remove-objects search-local 12 < 4)
+    (up-remove-objects search-local 73 >= 7)
+    (up-remove-objects search-local 5 == 600)
+    (up-remove-objects search-local 5 == 601)
+    (up-remove-objects search-local 5 == 605)
+    (up-remove-objects search-local 5 == 607)
+    (up-remove-objects search-local 5 == 608)
+    (up-remove-objects search-local 5 > 610)
+    (up-remove-objects search-local 24 >= 0)
+    (up-remove-objects search-local 23 > 0)
+    (up-remove-objects search-local 35 > 0)
+    (up-remove-objects search-local 17 > 0)
+    (up-remove-objects search-local 10 < 20)
+    (up-remove-objects search-local 0 g:== rim-wild-victim)
+    (up-clean-search search-local -1 0)
+    (up-clean-search search-local 44 1)
+    (up-get-search-state rim-local)
+    (up-modify-goal rim-roam-size g:= rim-local)
+)
+
+(defrule
+    (up-compare-goal rim-roam-size >= 5)
+    (up-compare-goal rim-failed-sweep g:!= rim-time)
+=>
+    (up-create-group 0 0 c: rim-patrol)
+    (set-goal rim-request 5)
+    (up-get-fact 13 0 rim-patrol-size)
+    (up-modify-goal rim-patrol-size c:- 7)
+    (up-modify-goal rim-patrol-size c:min 8)
+    (set-goal rim-survey-near 24)
+    (up-modify-goal rim-patrol-limit c:+ 20)
+    (up-modify-sn sn-focus-player-number g:= rim-watch)
+    (up-reset-filters)
+    (up-filter-distance c: 24 c: 76)
+    (up-find-remote c: 584 c: 12)
+    (up-find-remote c: 562 c: 12)
+    (up-find-remote c: 68 c: 8)
+    (up-find-remote c: 1808 c: 8)
+    (up-find-remote c: 2556 c: 8)
+    (up-filter-status c: 2 c: 1)
+    (up-find-status-remote c: 584 c: 12)
+    (up-find-status-remote c: 562 c: 12)
+    (up-find-status-remote c: 68 c: 8)
+    (up-find-status-remote c: 1808 c: 8)
+    (up-find-status-remote c: 2556 c: 8)
+    (up-remove-objects search-remote 19 != 2)
+    (up-remove-objects search-remote 10 <= 0)
+    (up-set-target-point rim-survey-x)
+    (up-clean-search search-remote 44 1)
+    (up-get-search-state rim-local)
+)
+
+(defrule
+    (goal rim-request 5)
+    (up-compare-goal rim-remote > 0)
+    (up-modify-goal rim-roam-turn g:mod rim-remote)
+    (up-set-target-object search-remote g: rim-roam-turn)
+    (up-modify-goal rim-roam-turn c:+ 1)
+    (up-get-object-data 8 rim-axis-x)
+    (up-get-object-data 9 rim-axis-y)
+    (up-point-explored rim-axis-x != 0)
+    (or (up-compare-goal rim-time g:>= rim-avoid-until)
+        (up-point-distance rim-axis-x rim-avoid-x > 7))
+=>
+    (up-copy-point rim-survey-x rim-axis-x)
+    (up-get-object-data 0 rim-mine-id)
+    (set-goal rim-metal -2)
+)
+
+(defrule
+    (true)
+=>
+    (up-modify-goal rim-flank-side c:* -1)
+    (up-modify-goal rim-survey-turn c:mod 3)
+    (up-full-reset-search)
+    (up-set-target-point rim-home-x)
+    (up-filter-distance g: rim-survey-near g: rim-patrol-limit)
+    (set-strategic-number sn-focus-player-number 0)
+    (up-jump-direct c: 8105)
+)
+
+; 7839-7841: keep checking both legs while another squad holds the worker.
+; A handoff from this patrol, unlike an unrelated order, ends its route.
+(defrule
+    (up-compare-goal rim-claim != 5)
+=>
+    (up-remove-objects search-local 44 > 6)
+    (up-get-search-state rim-local)
+    (up-jump-direct c: 8133)
+)
+
+(defrule
+    (up-compare-goal rim-patrol-count >= 3)
+    (or (goal rim-volley-id -1) (up-compare-goal rim-worker-min < 7))
+    (goal rim-raid-state 0)
+    (goal rim-push-open 0)
+    (goal rim-plan 0)
+    (up-set-target-object search-local c: 0)
+    (or (goal rim-roam-back 0) (up-object-data 44 > 6))
+    (up-path-distance rim-home-x 0 >= 0)
+    (up-path-distance rim-home-x 0 < 65535)
+=>
+    (up-get-point position-object rim-search-x)
+    (set-goal rim-search-min rim-patrol)
+    (set-goal rim-search-max rim-patrol)
+    (set-goal rim-search-radius 16)
+    (up-modify-goal rim-roam-until g:= rim-time)
+    (up-modify-goal rim-roam-until c:+ 28)
+    (up-remove-objects search-local 44 > 6)
+    (up-get-search-state rim-local)
+    (up-modify-goal rim-roam-near g:= rim-local)
+    (set-goal rim-roam-ready 1)
+    (up-jump-direct c: 8166)
+)
+
+(defrule
+    (true)
+=>
+    (set-goal rim-out-cause 8)
+    (up-jump-direct c: 8160)
+)
+
+; 7842-7843: only turn back after 6065-6096 found no safe worker.
+(defrule
+    (goal rim-roam-ready 1)
+    (goal rim-roam-back 0)
+    (goal rim-volley-id -1)
+    (goal rim-worker-min rim-patrol)
+    (up-compare-goal rim-roam-near >= 3)
+=>
+    (up-set-group search-local c: rim-patrol)
+    (up-remove-objects search-local 20 != my-player-number)
+    (up-remove-objects search-local 73 != rim-patrol)
+    (up-remove-objects search-local 10 <= 0)
+    (up-remove-objects search-local 17 > 0)
+    (up-target-point rim-home-x action-move formation-stagger stance-defensive)
+    (up-copy-point rim-plot-x rim-home-x)
+    (set-goal rim-roam-back 1)
+    (up-modify-goal rim-claim-until g:= rim-time)
+    (up-modify-goal rim-claim-until c:+ 80)
+    (up-log-data 0 "RI:P%d:BOWBACK" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:GROUP=%d" g: rim-patrol-count)
+)
+
+(defrule
+    (true)
+=>
+    (up-full-reset-search)
+    (up-jump-direct c: 4708)
+)

@@ -1,5 +1,4 @@
-; Run after the host's last movement order. The economy scan recorded
-; an actual victim at home, not just a map-wide town alarm.
+; Log recall candidates without overriding the host's last movement order.
 (defrule
     (up-timer-status rim-defend-timer == timer-running)
     (up-timer-status rim-recall-timer != timer-running)
@@ -20,7 +19,6 @@
     (up-remove-objects search-local 17 > 0)
     (up-remove-objects search-local 73 >= rim-battery)
     (up-get-search-state rim-responders)
-    (up-target-point rim-danger-x action-attack-move -1 stance-defensive)
     (enable-timer rim-recall-timer 12)
     (up-log-data 0 "RI:P%d:RECALL" c: my-player-number)
     (up-log-data 0 "RI:SEC=%d" g: timeSec)

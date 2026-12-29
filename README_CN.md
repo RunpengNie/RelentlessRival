@@ -2,142 +2,221 @@
 
 [English](README.md)
 
-《帝国时代 II：决定版》中世纪随机地图 AI，目标补丁为 [188329](https://www.ageofempires.com/news/age-of-empires-ii-definitive-edition-update-188329/)。**RelentlessRival（RR）** 是原创对手，使用正常视野和资源；**RelentlessImmortal（RI）** 是基于用户自备 Immortal 的独立本地改版。两者可以单独安装。
+这个仓库有两套《帝国时代 II：决定版》的 AI，适用于中世纪随机地图（[补丁 188329](https://www.ageofempires.com/news/age-of-empires-ii-definitive-edition-update-188329/)）。两套 AI 可以单独安装。
 
-- [调研：玩家体验、两份参考脚本和补丁变化](docs/research.md)
-- [设计：决策优先级、扩展方法与对局验收](docs/design.md)
-- [RI 规则细则](docs/RI-rulebook.md)：每版记录新增、修改和弃用的规则及原因。
-- [复盘指南：录像、日志与逐局导出](docs/match-review.md#简体中文)
+- RelentlessRival（RR）是从头编写的 AI，使用正常视野和标准资源。
+- RelentlessImmortal（RI）是 Immortal 的改版。在本地构建时需要自备原版脚本。
 
-`master` 保留调研与设计基线，`develop` 包含脚本与离线测试。仓库根目录的 `resources/` 和旧目录 `references/` 只存本地参考、离线数据与构建产物，不随仓库分发。模组内部的 `RelentlessRival/resources/` 是运行必需的源码，须提交。
+## 文档导航
+
+### [RelentlessRival（RR）](RelentlessRival/docs/)
+
+| 文档 | 内容 |
+|---|---|
+| [design.md](RelentlessRival/docs/design.md) | 各地图和文明的开局、配兵、支援规则，以及兼容性和强度的测试标准。 |
+| [research.md](RelentlessRival/docs/research.md) | 玩家反馈、参考脚本、补丁变化和阿拉伯对局记录。 |
+| [match-review.md](RelentlessRival/docs/match-review.md#简体中文) | 如何保存录像、开启日志，把每局的 `RR:` 记录导出为 CSV。 |
+
+### [RelentlessImmortal（RI）](RelentlessImmortal/docs/)
+
+| 文档 | 内容 |
+|---|---|
+| [design.md](RelentlessImmortal/docs/design.md) | RI 对原版开局、经济、攻城和支援的改动，以及实机测试设置。 |
+| [RI-rulebook.md](RelentlessImmortal/docs/RI-rulebook.md) | 各版本新增、修改和删除的规则，附源码行号。 |
+| [RI-rule-reference.md](RelentlessImmortal/docs/RI-rule-reference.md) | 按[规则编号](RelentlessImmortal/docs/RI-rule-reference.md#history)查修改原因，按[日志事件](RelentlessImmortal/docs/RI-rule-reference.md#events)查对应规则。 |
+| [known-issues.md](RelentlessImmortal/docs/known-issues.md) | 已知问题的优先级、复查方法和仍待验证的现象。 |
+| [research.md](RelentlessImmortal/docs/research.md) | 原版 Immortal 的规则分析，以及原版和 RI 分别对战官方极限 AI 的结果。 |
+| [match-review.md](RelentlessImmortal/docs/match-review.md#简体中文) | 如何对照录像读 `RI:` 日志，联机失同步时要保存哪些文件。 |
+| [RI-0.0.2-map-review.md](RelentlessImmortal/docs/RI-0.0.2-map-review.md) | 竞技场、超级随机和游牧的六局早期战报及赛后改动。 |
+| [RI-0.0.2-arena-review.md](RelentlessImmortal/docs/RI-0.0.2-arena-review.md) | 早期竞技场不列颠镜像战报，主要记录拆墙、护送冲车和反制长弓兵的情况。 |
 
 ## 版本更新记录
 
 ### RelentlessImmortal 0.0.2
 
-- **新增 11 个文明适配**：RI 的开局方案现已覆盖 188329 的全部 56 个中世纪文明。[新增文明表](docs/design.md#ri-civs)区分开阔与围墙开局、边家与中家，并接入兵种搭配、科技升级、敌军预判和袭扰选兵。契丹使用牧场；马普切、穆伊斯卡和图皮使用聚落与蔷琵兵。这些改动在当前源码中，不属于此前六局的实测版本。
-- **僵持袭扰**：城堡时代起，正面持续交战且约 50 个游戏秒没有明显推进时，派 3–4 名机动兵袭击可见、缺少保护的村民。玛雅优先羽箭手，土耳其优先骑射手，意大利优先斥候骑兵线（轻骑兵、强力轻骑兵），法兰克优先骑士线。首选兵凑不齐时可用快速近战兵，也可在安全且能训练时限量补兵。本土遇袭、目标脱离或出现守军就撤回。
-- **市场补给**：减少非必要买卖，限制短时间内反向交易；符合条件时才考虑研究行会。详见[市场买卖与进贡](#ri-市场买卖与进贡)。
-- **赛后修复**：减少分城、矿营和临时木墙重复下令，调整游牧首城、墙线边界检查及取圣物时的多敌侦察。详见[六局战报与赛后修改说明](docs/RI-0.0.2-map-review.md)。战报成绩来自修改前的多人加载修正版，不代表当前策略的实战表现。
-- **封路攻坚**：确认无法绕行且能抵达墙脚后，全体可调动的陆战部队分工进攻。近战、冲车等拆墙门，火炮、巨投、骆驼投石机等优先打城防，射手优先清理可见守军。
-- **调度与支援**：修正盟友离场后的错误行军点和黑森林反复集结。己方安全时派兵和僧侣支援受攻的友军城镇中心或城堡；持续攻坚时同版 RI 可共享目标，受阻后撤回重整。
-- **主力回援与自卫**：保留自主选敌，行军中的步兵和射手可反击猛兽。为排查联机失同步，线上暂停 9133 的回援攻击移动，保留弓兵双发；弓兵单发仅在本地试验。
-- **反制远射**：快速、高远防小队追击落单的长射程单位；守军密集、失去视野或出现城防等危险时不硬冲。
-- **聊天指令**：支持游戏面板 `1–105`，包括盟友的资源、攻守、标记、生产请求和全体挑衅。`104` 禁止 RI 主动投降，`105` 恢复正常判断。
+[官网模组 1.6](https://www.ageofempires.com/mods/details/616134/) 的脚本版本是 0.0.2。[1.6 的三局复测](RelentlessImmortal/docs/research.md#ri-16-duels)和[早期竞技场测试](RelentlessImmortal/docs/RI-0.0.2-arena-review.md)用的脚本不同。
+
+- 给[原版缺少的 11 个文明](RelentlessImmortal/docs/design.md#ri-civs)补了开局、配兵、升级、敌军预判和袭扰规则。56 个中世纪文明都有开局方案，区分有无围墙和边家、中家。契丹用牧场，马普切、穆伊斯卡和图皮用聚落和蔷琵兵。
+- 开局有围墙或道路被堵时，如果主城安全、进攻受阻，RI 会提前建分城。RI 不再整圈拆掉自家围墙。
+- [攻墙](RelentlessImmortal/docs/RI-rule-reference.md#siege)前先看能否绕行。绕不过去才为首辆冲车留资源，等护卫到齐再进攻。近战兵和冲车拆墙门，火炮、巨投和骆驼投石机优先打城防。射手掩护，不打墙门。
+- 墙段是否已拆除还不确定时，原队再检查两轮。缺口安全就进城，太窄或要绕远才多拆一段。
+- [对付射手](RelentlessImmortal/docs/RI-rule-reference.md#charge)时，RI 按敌军数量调整掷矛手人数。骑兵就近拦截，跑得比目标快才远追，人手不够就换目标。
+- 反制射手可以借用闲置骑士，但只额外训练斥候骑兵系。补兵前先看兵力、骑甲、畜牧和训练费用。常规配兵不变。修复了骑兵数量上限溢出的问题。
+- 巨投由步骑、远程部队或己方城堡掩护，失去掩护就收起撤回。确定目标和炮位后才逐台补造，缺金时优先为巨投留金。
+- 城堡或城镇中心受攻时，巨投原地还击敌方巨投，附近的空闲骑兵截击落单的冲车。巨投接到还击命令后，同一轮不再改令。
+- 封建后期开始[巡查外金、石矿和圣物](RelentlessImmortal/docs/RI-rule-reference.md#frontier)。城堡时代优先派 5–8 名空闲射手找落单的村民，派不出人时再考虑护矿或侦察。集火人数取决于目标的血量、护甲、距离和己方火力。其他部队集火时，射手继续巡查。
+- 城堡时代起，正面交战约 50 秒没有推进时，另派 3–4 人袭击视野内无人保护的村民。玛雅优先派羽箭手，土耳其派骑射手，意大利派轻骑系，法兰克派骑士系。人手不足时可改派快速近战兵或少量补兵。主城遇袭、目标跑远或守军出现就撤回。
+- 外围单独受袭时，只调附近的闲兵，不撤回攻城队。主城安全时，可以派兵和僧侣支援盟友受攻的城镇中心或城堡。同版 RI 可以合攻一处，受阻后撤回重整。
+- 修正了盟友离场后部队走错方向、在黑森林反复集结的问题。行军中的步兵和射手可以反击猛兽。
+- 订阅版和本地版都沿用[联机测试时的设置](RelentlessImmortal/docs/research.md#ri-mp-recall)。弓兵仍会连续收到两次相同的移动命令。规则 9133 仍计时并记录哪些部队能回援，暂停发送回援的攻击移动命令。
+- 减少重复建分城、矿营和临时木墙的命令，调整游牧首城选址和搜墙时的边界检查。僧侣取圣物前会检查各家敌军。这些改动、袭扰规则和新增文明都在[六局测试](RelentlessImmortal/docs/RI-0.0.2-map-review.md)之后加入。
+- 限制了[市场买卖](#ri-市场买卖与进贡)的频率，调整了研究行会的条件。
+- 支持聊天面板的 `1–105` 号口令。`104` 禁止 RI 主动投降，`105` 恢复自动判断。
 
 ### RelentlessImmortal 0.0.1
 
-- **首次固定版本**：以 TheMaximalBeing 的 Immortal v0.10f 为基础，校验原件指纹并保留原版的规则跳转地址。版本显示在局内名称、开局消息和本地包说明中；文件入口保持不变。
-- **印加适配**：支持聚落、蔷琵兵和升级。聚落按 125 木预算，优先覆盖多种资源，避开已有聚落和普通建筑，保留防御与种田空间。
-- **早期食物**：印加前六块田优先尝试主城近位，受阻可改在聚落附近。优先让两名村民采同一只野鸡，再考虑浆果；减少追赶野鸡和远离主城射杀野猪的情况。
-- **地图与经济**：提前搜集圣物并护送回修道院；黑森林增加通道检查、贸易避让、门墙及带护卫的破墙逻辑。
-- **单人选项**：增加默认关闭的资源补助和聊天开关。多人局不加载该功能。
+- 首个编号版本，基于 TheMaximalBeing 的 Immortal v0.10f。构建时校验原文件，保留原版规则的跳转地址。局内名称、开局消息和本地包说明都显示 RI 版本，入口文件名不变。
+- 印加可以建聚落、训练和升级蔷琵兵。每座聚落预留 125 木，尽量靠近多种资源，与其他建筑留出间距，方便种田和建防御工事。
+- 印加前六块田优先放在主城旁，放不下再试聚落附近。先派两名村民采同一只野鸡，再考虑浆果。减少了追赶野鸡和在远离主城处射杀野猪的情况。
+- 僧侣更早出门取圣物，拿到后送回修道院。在黑森林，修门墙前先检查通道、避开商路，攻墙时派兵护送攻城器械。
+- 单人资源补助默认关闭，可用聊天口令开关。多人局不加载这项功能。
 
 ### RelentlessRival（未发布，尚未编号）
 
-- 支持 1v1 和组队、文明主力与反制兵种、海陆经济、友军求援和协同出击。
-- 阿拉伯增加封建袭扰、越界召回、护矿箭塔、二矿补营和食木短缺时的市场调配；黑森林增加通道与贸易路线检查。
-- 增加攻城护卫、有限追击、分组核验，以及按局导出经济和决策日志的工具。
+- RR 可以单挑或组队，按文明选择主力，按敌军组成补反制兵种。支持陆地和水上经济、向盟友求援和协同进攻。
+- 在阿拉伯，RR 会在封建时代袭扰，召回追得太远的部队，建塔护矿，在第二处矿点补矿营，缺粮或木材时用市场调剂。在黑森林，RR 会检查通道和商路。
+- 出兵前检查编组人数，攻城时派兵护送器械，追击有距离和时间限制。经济和决策日志可以按局导出。
 
 ## 安装 RelentlessRival
 
-无需 VS Code、Python、其他 AI 或修改游戏安装目录。
+安装 RR 不需要 VS Code、Python 或其他 AI，也不用改游戏安装目录。
 
-1. 退出游戏。在资源管理器打开 `%USERPROFILE%\Games\Age of Empires 2 DE`，进入自己游戏档案的数字目录，再进入 `mods\local`。
-2. 把仓库中的 [RelentlessRival 文件夹](RelentlessRival/) 复制到这里；也可以将项目根目录的本地安装包 `RelentlessRival.zip` 解压到 `mods\local\RelentlessRival`。确认这一层直接包含 `info.json` 和 `resources`，不要多套一层。若已存在同名模组，先备份。
-3. 启动游戏，在模组管理器启用本地模组，必要时重启。单人遭遇战的电脑玩家下拉框应出现 `RelentlessRival`。空的 `.ai` 文件是正常入口，不能只复制 `.per`。
+1. 退出游戏。打开 `%USERPROFILE%\Games\Age of Empires 2 DE`，进入自己账号对应的数字文件夹，再打开 `mods\local`。
+2. 新建 `mods\local\RelentlessRival`。如果已有同名模组，先备份。
+3. 从仓库的 [RelentlessRival 文件夹](RelentlessRival/)复制 `info.json` 和 `resources`，不用复制 `docs`。也可以直接解压 `RelentlessRival.zip`。打开目标文件夹就应该能看到 `info.json` 和 `resources`，中间不要多套一层目录。
+4. 启动游戏，在模组管理器里启用本地模组，必要时重启。在单人遭遇战的电脑玩家列表中选择 `RelentlessRival`。
+
+`.ai` 是入口文件，内容为空是正常的。只复制 `.per` 文件无法安装。
 
 ## 构建和安装 RelentlessImmortal
 
-仅使用自己已有的原版文件；仓库只保存补丁工具和新增规则，不包含原版或改版成品。RI 的版本由 [build.py](RelentlessImmortal/build.py) 中的 `VERSION` 指定，和上游版本分开。
+仓库只提供补丁工具和新增规则，不含原版 Immortal 或打包好的 RI。RI 的版本号由 [build.py](RelentlessImmortal/build.py) 中的 `VERSION` 指定，和原版分开编号。
 
-1. 把原版 `.per` 放在项目根目录的 `resources\DE_VERSION Immortal v0.10f\Immortal v0d10f.per`，不改文件名、编码和换行。在仓库根目录运行 `python .\RelentlessImmortal\build.py`。输入指纹不符会停止，不对新版本猜测规则地址。
-2. 退出游戏，将**生成的** `resources\RelentlessImmortal` 整个目录复制到游戏档案的 `mods\local`，不是同名的源码目录。重建或替换前先备份并移走旧包，避免新旧入口并存。不要覆盖原版、订阅目录或 `RRLocal`。
-3. 启用本地模组 `RelentlessImmortal`，彻底退出并重启客户端，在遭遇战电脑列表中选 **`RelentlessImmortal`**。局内名称为 `RelentlessImmortal 0.0.2`，开局消息 `RelentlessImmortal v0.0.2` 是当前版本，`Base: Immortal v0.10f` 标识上游来源。事件含义见[适配说明](docs/design.md#ri-design)。
+1. 将自备的原版脚本放在仓库根目录下的 `resources\DE_VERSION Immortal v0.10f\Immortal v0d10f.per`。保留文件名、编码和换行格式。
+2. 如果以前构建或安装过 RI，先备份并移走旧包。在仓库根目录运行 `python .\RelentlessImmortal\build.py`。原文件校验不通过时，构建会停止。
+3. 退出游戏。把生成的 `resources\RelentlessImmortal` 整个文件夹复制到游戏档案的 `mods\local`。不要复制仓库根目录下的同名源码文件夹，也不要覆盖原版、订阅目录或 `RRLocal`。
+4. 在模组管理器里启用 `RelentlessImmortal`，完全退出并重启游戏。在遭遇战的电脑玩家列表中选择 `RelentlessImmortal`。
 
-**更新后请新建遭遇战来测试新版。** 单人存档（`.aoe2spgame`）包含保存时的 AI 规则，继续旧存档不能用来验证新版；播放录像（`.aoe2record`）也不会用新版重新决策。
+局内名称是 `RelentlessImmortal 0.0.2`。开局消息分别显示 RI 的版本号 `RelentlessImmortal v0.0.2` 和所用的原版脚本 `Base: Immortal v0.10f`。日志事件见[设计文档](RelentlessImmortal/docs/design.md#ri-design)。
 
-**回援对照包。** 在项目根目录运行 `python .\RelentlessImmortal\build.py --control-9133`，从原始 `RelentlessImmortal-0.0.2-civs.zip` 生成 `RelentlessImmortal-0.0.2-9133-control.zip`，不覆盖已有文件。详见[对照方法](docs/research.md#ri-mp-recall)。
+更新后要新开一局。单人存档（`.aoe2spgame`）沿用保存时的规则，播放录像（`.aoe2record`）也不会运行新脚本。
 
-若出现 `ERR5001: File open failed`，先确认 `resources\_common\ai` 下只有一组同名的 `RelentlessImmortal.ai`、`RelentlessImmortal.per` 和配套的 `RelentlessImmortal` 模块目录。不要给入口文件名追加版本号，也不要手动把 `.per` 改为 `.per2`。更新后需在大厅重新选择各个电脑席位，不能直接重玩仍引用旧文件名的对局。
+只有复现以前的联机对照测试时，才需要运行 `python .\RelentlessImmortal\build.py --control-9133`。这条命令读取 `RelentlessImmortal-0.0.2-civs.zip`，不会覆盖已有文件。
 
-若多人局报 `ERR2005`，位置为第 12 行（`handicap.per2`），且日志显示 `ERR2004: Missing identifier: rim-mode`，说明加载的是旧补助脚本。修正版 `handicap.per` 的四个 `defconst` 都在 `#load-if-not-defined UP-MULTIPLAYER-GAME` **之前**。测试订阅版时先禁用同名本地版，更新后重启游戏并新建房间，避免旧文件覆盖修复。
+### RI 加载错误
+
+- `ERR5001: File open failed`：检查 `resources\_common\ai` 下是否只有一套 `RelentlessImmortal.ai`、`RelentlessImmortal.per` 和 `RelentlessImmortal` 模块目录。入口文件名不要加版本号，也不要把 `.per` 改成 `.per2`。更新后在大厅重新选择各个电脑席位，避免重玩时引用旧文件名。
+- 多人局在 `handicap.per2` 第 12 行报 `ERR2005`，日志里还有 `ERR2004: Missing identifier: rim-mode`：游戏加载了旧补助脚本。新版 `handicap.per` 的四个 `defconst` 都在 `#load-if-not-defined UP-MULTIPLAYER-GAME` 之前。使用订阅版时先禁用同名本地版，更新后重启游戏并新建房间。
 
 ### RI 聊天指令
 
-聊天时选中要接收消息的 RI，发送数字即可，不需要开启作弊。**要让对面的 RI 也收到 `104`，请选择「所有人」。** 每家 RI 独立响应。下表是当前中世纪遭遇战面板，非公开的战役、调试和电脑内部信号不属于面板口令。
+在聊天框选中 RI，发送数字口令，不用开启作弊。要把 `104` 发给对手，频道选「所有人」。每家 RI 单独响应。
+
+下表列出中世纪遭遇战面板上的口令，不含战役、调试和电脑内部信号。除公开问候、挑衅和投降指令外，发令的人类玩家必须仍在场，且双方都把对方设为盟友。
 
 | 口令 | 作用 |
 | --- | --- |
 | `1–2`、`7–30`、`39–41` | 回应问候和挑衅，不因聊天改变外交关系。人类盟友的 `12/16/23` 请求救援，`18` 要僧侣，`19` 要攻城器械。 |
-| `3/4/5/6` | 分别要食物、木材、黄金、石料。RI 有市场且对应库存至少 130 时，发出 100 的进贡指令。 |
-| `38`、`58/59` | `38` 一次性分享各项超过 300 的余量；`58` 每 30 游戏秒持续输送、不留这笔储备，`59` 停止。按可用量的 75% 下单，留出手续费。 |
-| `31`、`36`、`45`、`61–68` | 立即进攻、等信号再攻、回撤、指定攻击 1–8 号。不能命令 RI 攻击自己、盟友或已离场玩家。`31`、有效的定向进攻或指定兵种进攻解除待命。 |
+| `3/4/5/6` | 分别要食物、木材、黄金、石料。RI 有市场且该资源至少有 130 时，进贡 100。 |
+| `38`、`58/59` | `38` 分享一次，每种资源留 300。`58` 每 30 个游戏秒分享一次，不留这 300，`59` 停止。每次按可分享数量的 75% 进贡，留出手续费。 |
+| `31`、`36`、`45`、`61–68` | 立即进攻、等信号、撤退、指定攻击 1–8 号玩家。目标不能是自己、盟友或已离场玩家。`31`、指定有效敌人或指定兵种进攻都会解除待命。 |
 | `42/43/44/46` | 报时代（0–3）、策略和目标、资源、标出军队位置。 |
-| `47/48/51` | 朝标记进攻、支援求援者、跟随盟军部队。可用部队、视野和本土警报会影响出动。 |
+| `47/48/51` | 朝标记进攻、支援求援者、跟随盟军。能否出兵取决于兵力、视野和家里是否遇袭。 |
 | `49/50/52/53/54/55` | 标记处建前哨兵营、塔、市场、重建城镇中心；`54` 用两个标记连木墙，`55` 规划城镇围墙。 |
-| `32/33`、`34/35`、`37` | 暂停新村民订单或恢复并补村，发展或停造战舰，建奇观。不会取消已有生产队列。 |
-| `56/57`、`60`、`72–75` | 开关额外反制生产、准备大军、优先步兵/骑兵/远程/战舰。 |
+| `32/33`、`34/35`、`37` | 暂停训练村民或恢复后补村，发展海军或停造战舰，建奇观。已排队的单位不会取消。 |
+| `56/57`、`60`、`72–75` | 开启或停止额外训练反制兵种、准备大军、优先训练步兵/骑兵/远程部队/战舰。 |
 | `76–82` | 民兵、步弓、掷矛、弓矛混编、斥候骑兵、装甲步兵、鹰斥候进攻。 |
 | `83–90` | 塔、弩手、骑射、特色兵、骑士、战象、弩炮、僧侣进攻。 |
 | `91–96` | 僧侣与投石车、鹰勇士、长戟与冲车、精锐鹰勇士、劲弩手、冠军剑士进攻。 |
 | `97–102` | 箭船、喷火筏、爆破筏、大型箭船、喷火船、特色战舰进攻。 |
 | `69/70/71/103` | 删除新标记格上的一个己方对象，满人口时减一名过量村民或一艘多余战舰，用已升级的投石车向标记处的树开火。 |
 
-除公共语音和投降控制外，只接受在场且互相结盟的人类发出的指令。**先发数字，再发地图信号**：看到 `mark-location` 后由同一玩家在 45 游戏秒内标记，`54` 还要标第二个不同地点。旧信号、别人发的信号不算。回执中的 N 是指令编号。`request-N` 表示收到请求，`issued-N` 表示已下令，不等于建筑已完工或部队已到达。资源、科技树、时代、可见性和地基限制仍生效。指定兵种优先生产 5 游戏分钟，不会凭空获得单位或科技。
+需要标记位置时，先发数字。看到 `mark-location` 后，在游戏时间 45 秒内发地图信号。`54` 需要标两个不同地点。RI 忽略旧信号和其他玩家的信号。
 
-生产口令按文明换用对应兵种。例如，`87` 对蜀、魏、吴表示黑光铠骑兵，对女真、契丹表示草原枪兵。`85` 对马普切表示飞索骑兵，对魏表示鲜卑掠骑兵，对丹麦、撒克逊、瓦兰吉表示骑弩手。`103` 仍要求能砍树的中型或重型投石车。
+回复里的 N 是口令编号。`request-N` 表示收到请求，`issued-N` 表示已经下令。建筑是否完工、部队是否到达，要看局内情况。
+
+指定兵种后，RI 会在接下来的 5 分钟内优先训练该兵种。资源、时代、科技树、视野和建造位置的限制照常生效。同一条口令在不同文明下可能对应不同兵种：
+
+- `87`：蜀、魏、吴出黑光铠骑兵，女真、契丹出草原枪兵。
+- `85`：马普切出飞索骑兵，魏出鲜卑掠骑兵，丹麦、撒克逊、瓦兰吉出骑弩手。
+
+用 `103` 砍树需要中型或重型投石车。
 
 ### RI 投降指令
 
-每局默认由 AI 自行判断。敌我人类都可以发送：
+默认由 RI 自己决定是否投降。人类盟友和对手都可以发送以下口令：
 
 | 口令 | 作用 | 回执示例（5 号） |
 | --- | --- | --- |
-| `104` | 禁止主动投降，取消已启动但尚未执行的投降倒计时。 | `RI:P5:no-resign` |
-| `105` | 恢复自动判断，不是立即投降。 | `RI:P5:resign-auto` |
+| `104` | 禁止主动投降。如果已经开始倒计时，立即取消。 | `RI:P5:no-resign` |
+| `105` | 恢复自动判断，不会命令 RI 立即投降。 | `RI:P5:resign-auto` |
 
-`104` 不会复活已离场的玩家，也不能阻止游戏按胜利条件判负。扩展口令 `205` 提高自动投降的敏感度，不能解除 `104`；`104/105` 均重置这种调整。盟友可用 `221` 交还行军指挥、`222` 发出进攻信号，`147` 在有多个市场时拆除一个。
+`104` 不能让已离场的玩家回到游戏，也不改变胜负条件。`205` 让 RI 更容易主动投降，但不能解除 `104`。`104/105` 都会重置这项调整。
+
+盟友还可以用 `221` 把行军指挥权交还给 RI，用 `222` 发出进攻信号。RI 有多个市场时，`147` 会拆掉其中一个。
 
 ### RI 单人资源补助
 
-**每局默认关闭。** 单人遭遇战先勾选「允许作弊」，由第 1 玩家槽的人类把消息发给 RI。对手是 RI 时，选择所有人频道；所有收到口令的 RI 都会响应。`241` 开、`242` 关，也可以写 `241 cheat on`、`242 cheat off`。以 `RI:cheat-on` / `RI:cheat-off` 回话为准；`RI:cheats-disabled` 表示本局未允许作弊。
+资源补助每局默认关闭，只在单人遭遇战中可用。开局前勾选「允许作弊」，由 1 号位的人类玩家发口令。对手是 RI 时选「所有人」频道，收到口令的 RI 都会响应。
 
-实际识别的是开头的数字，**单独发 `cheat on` 或 `cheat off` 无效**。[聊天读取](https://airef.github.io/commands/commands-details.html#up-store-player-chat)只能稳定取得末词，不能据普通对话中的 `on` 开启补助。[数字口令](https://airef.github.io/commands/commands-details.html#taunt-detected)有明确的发送者和确认机制。开启后按库存补粮、木、金、石，最多每 30 个游戏秒一次；关闭不扣回已发资源。多人局、纯 AI 观战和 RR 不提供这个开关。开过补助的对局不能与正常局比较。
+- `241` 或 `241 cheat on` 开启补助，RI 回复 `RI:cheat-on`。
+- `242` 或 `242 cheat off` 关闭补助，RI 回复 `RI:cheat-off`。
+- `RI:cheats-disabled` 表示本局没有允许作弊。
+
+单独发 `cheat on` 或 `cheat off` 无效。[聊天接口](https://airef.github.io/commands/commands-details.html#up-store-player-chat)只能稳定读到最后一个词。为免把普通聊天里的 `on` 当作开关，RI 只认开头的[数字口令](https://airef.github.io/commands/commands-details.html#taunt-detected)。
+
+开启后，RI 根据库存补充食物、木材、黄金和石料，最多每 30 个游戏秒一次。关闭后不扣回已发的资源。多人局、纯 AI 观战和 RR 都没有这个开关。统计战绩时，开过补助的对局单独计算。
 
 ### RI 市场买卖与进贡
 
-RI 优先靠采集补缺。正常买卖每次 100 单位，所有资源共用 30 个游戏秒的间隔，90 秒内不从买入转为卖出或反过来。失去全部城镇中心时，重建需要的木石可例外买入，重建订单之间至少间隔 8 秒。升时代通常只补最后一笔，先留足升级用金；25 分钟后还有严格的缺粮救急条件。
+RI 缺资源时先靠采集。市场每次买卖 100 单位，任何两笔交易至少间隔 30 秒。买入后至少等 90 秒才能卖出，卖出后也一样。时间按游戏内的时钟计算。
 
-帝王时代的[行会](https://ageofempires.fandom.com/wiki/Guilds)把标准资源买卖手续费从 30% 降到 15%，基础成本是 300 食物、200 黄金。无论 1v1 还是组队，RI 只在本局至少下过 6 笔买卖指令、最近 90 秒内至少有一笔，且至少有 600 食物和 400 黄金时，才考虑研究。文明科技树、可用资源、本土安全和科技优先级仍会影响决定。铸币和银行只影响进贡手续费；商队提高贸易单位的速度。这些活动不占用资源买卖的冷却时间。
+城镇中心全毁后，RI 可以破例买木材和石料重建，两次购买至少间隔 8 秒。升时代前先留足黄金，通常只在缺粮不超过 100 时买粮。25 分钟后，严重缺粮时也可能买粮。
+
+帝王时代的[行会](https://ageofempires.fandom.com/wiki/Guilds)基础费用为 300 食物、200 黄金，能把标准买卖手续费从 30% 降到 15%。
+
+单挑和组队都一样：RI 本局至少下过 6 笔买卖指令，最近 90 秒内至少有一笔，且库存至少有 600 食物、400 黄金，才会考虑研究行会。是否研究还取决于科技树、主城是否安全和其他科技的优先级。
+
+铸币和银行降低进贡手续费，商队提高贸易单位的移动速度。进贡和贸易不占用市场买卖的间隔。
 
 ## 游戏设置
 
-设为中世纪随机地图、征服、黑暗时代、标准资源、正常视野、200 人口、100% 让分、**Extreme** 难度，开启记录游戏。脚本不主动降低难度，但引擎本身可能对低难度限速。
+测试用中世纪随机地图，征服模式，黑暗时代开局，标准资源、正常视野、200 人口、100% 让分。难度选极限（Extreme），勾选「记录游戏」。脚本没有按难度分级，低难度下游戏引擎可能会限制 AI 的执行速度。
 
-纯 AI 观战可将[第一个玩家槽也切换为 AI](https://steamcommunity.com/app/813780/discussions/0/1639802081896421949/)。人类队友可以向 RR 发送 `48` 请求支援、`31` 请求出击。这两个口令不属于 RI 的资源补助。
+纯 AI 观战时，可以把[第一个玩家槽也设为 AI](https://steamcommunity.com/app/813780/discussions/0/1639802081896421949/)。和 RR 组队时，发 `48` 请求支援，发 `31` 请求出击。
 
-RI 对战测试**只使用[官网订阅版 RI](https://www.ageofempires.com/mods/details/616134/)，固定将 RI 设为玩家 1**，方便直接观察其操作。同名本地部署应移到游戏模组目录之外。更新后先将下载的 AI 文件与目标 ZIP 逐项比对，再把战绩计入该构建；仅凭局内版本号无法区分同版本的不同包。3v3 使用 1、3、5 号作为 RI 队。
+RI 对战测试只用[官网订阅版](https://www.ageofempires.com/mods/details/616134/)。把 RI 放在 1 号位，默认视角就能看到它的操作。3v3 时，RI 队用 1、3、5 号位。
 
-若开局不出村或弹出 `AI Script Error`，记录原始错误、文件名、行号与游戏构建号。按[复盘指南](docs/match-review.md#简体中文)启用日志，在本次启动的 `logs\<date-time>\MainLog.txt` 搜索 `AI file Error`。弹窗可能只显示 `ERR2005: Invalid identifier`，日志中紧随其后的 `ERR2004: Missing identifier` 会给出具体名称。脚本加载失败的 RR 实例不会生成 `RR:PN:START`，其中 N 为玩家槽号。
+测试前把同名本地版移出游戏模组目录。不同的包可能显示相同的脚本版本号，更新后先逐项核对下载的 AI 文件和目标 ZIP，再记录战绩。
+
+开局不出村民或弹出 `AI Script Error` 时，记下原始错误、文件名、行号和游戏构建号。按 [RR 复盘指南](RelentlessRival/docs/match-review.md#简体中文)或 [RI 复盘指南](RelentlessImmortal/docs/match-review.md#简体中文)开启日志，在本次启动的 `logs\<date-time>\MainLog.txt` 中搜索 `AI file Error`。
+
+如果弹窗只显示 `ERR2005: Invalid identifier`，看日志里紧接着的 `ERR2004: Missing identifier`，后面会写明缺少的名称。RR 加载失败时不会写入 `RR:PN:START`，其中 N 是玩家槽号。
 
 ### 加速单人测试（Steam）
 
-退出游戏，在 Steam 启动选项中追加 `DEBUGSPEEDS`，保留原来的日志参数。也可以只对本次启动使用 `Steam.exe -applaunch 813780 DEBUGSPEEDS`。单人遭遇战大厅选「快」、不锁定速度，进入地图后按「加快游戏速度」（本机为 `=`）从 2 倍切到 4 倍，再按一次切到 8 倍。看游戏时钟旁的倍率，不是大厅的「加速模式」。[操作参考](https://home.gamer.com.tw/artwork.php?sn=4765091)。
+退出游戏，在 Steam 启动选项中追加 `DEBUGSPEEDS`，保留原来的日志参数。只想用一次，可以运行 `Steam.exe -applaunch 813780 DEBUGSPEEDS`。
 
-高速适合筛查停滞和加载错误。比较不同版本时保持相同速度，关键决策用正常速度复核。
+单人遭遇战大厅选「快」，不要锁定速度。进图后按「加快游戏速度」（本机为 `=`），从 2 倍切到 4 倍，再按一次切到 8 倍。倍率显示在游戏时钟旁，不用选大厅里的「加速模式」。[操作参考](https://home.gamer.com.tw/artwork.php?sn=4765091)
 
-## 离线测试是什么
+加速适合检查 AI 是否停滞或加载失败。比较不同版本时用相同速度，关键操作再用正常速度复查。
 
-离线测试向实际 `.per` 规则提供坐标、可见对象、可达性和建造许可，检查输出命令，不代表游戏引擎一定能执行。
+## 离线测试
 
-在仓库根目录用 Python 3 标准库运行。场景测试只需第一条命令；有原版 Immortal 时还会检查 RI 的规则地址、开局、反制权重、生产、升级和牧场决策，缺少原版时跳过这部分。RI 科技树检查和 RR 矩阵另需下载 [AoE2TechTree 数据](https://raw.githubusercontent.com/SiegeEngineers/aoe2techtree/e56728e76b7d08301fba7b18d5f16bc8554c109a/data/data.json) 与 [AIRef 指令表](https://raw.githubusercontent.com/airef/airef.github.io/2ebcdc2cabd8a21a0abaee9f0c8960e3aa2492ac/js/commands.js)，作为只读输入传入：
+两套 AI 共用根目录 [tests](tests/) 下的 `.per` 解析器、规则执行器和单位控制模拟。RR 的用例在 `test_ai.py` 和 `test_field.py`，RI 的用例在 `test_immortal.py`。
+
+在仓库根目录运行以下命令，只需要 Python 3 标准库：
 
 ```powershell
 python -m unittest discover -s tests -v
+```
+
+测试给出坐标、可见对象、能否到达和能否建造等条件，检查脚本下了什么命令。有原版 Immortal 时，还会检查 RI 的规则地址、开局、反制权重、生产、升级和牧场决策。没有原版时跳过这部分。
+
+RI 科技树检查和 RR 的批量测试还需要 [AoE2TechTree 数据](https://raw.githubusercontent.com/SiegeEngineers/aoe2techtree/e56728e76b7d08301fba7b18d5f16bc8554c109a/data/data.json)和 [AIRef 指令表](https://raw.githubusercontent.com/airef/airef.github.io/2ebcdc2cabd8a21a0abaee9f0c8960e3aa2492ac/js/commands.js)。把两个文件放进根目录的 `resources/`，测试不会修改它们。单独运行 RR 的批量测试：
+
+```powershell
 python .\tests\check_matrix.py .\resources\data.json .\resources\commands.js
 ```
 
-矩阵检查 AIRef 的命令参数个数、条件与动作位置、规则长度，再用 56 个中世纪文明 × 127 个候选地图 ID × 4 种角色（1v1、2v2、多人边家、中家）检查 RR 的经济起步、时代建筑、主力和攻城决策。阿拉伯与黑森林另查帝王时代面对骑兵和弓兵混编的反应。**没有运行地图生成、资源模拟、寻路或战斗。** 新 DLC 还需用新快照与新地图实测。
+脚本先对照 AIRef 检查参数个数、条件和动作的位置、每条规则的长度。再逐一组合 56 个中世纪文明、127 个候选地图 ID 和 4 种位置（1v1、2v2、多人边家、中家），检查开局经济、升级所需建筑、主力兵种和攻城选择。在阿拉伯和黑森林还会检查帝王时代遇到骑兵和弓兵混编时的反应。
 
-额外语法检查可用 [AOE2 AI Parser](https://github.com/joerollman/aoe2-ai-parser/tree/3dfa2583b7c2ec36b85ccb421ebd0abe9ff276ba) 的 `lint-package`。从解析器根目录运行并保留同提交的 `docs/extracted/inventories` 符号表，目标是模组的 `resources\_common\ai`，而非含第三方资料的整个仓库。该快照按 Windows 路径处理加载指令。
+离线测试不生成地图，也不模拟资源变化、寻路或战斗。新 DLC 发布后需要更新数据，在新地图上实际对战。
+
+额外的语法检查可以用 [AOE2 AI Parser](https://github.com/joerollman/aoe2-ai-parser/tree/3dfa2583b7c2ec36b85ccb421ebd0abe9ff276ba) 的 `lint-package`。在解析器根目录运行，保留同一提交的 `docs/extracted/inventories` 符号表。检查路径指向模组的 `resources\_common\ai`，不要指向整个仓库。这个版本的解析器按 Windows 路径加载文件。
+
+## 仓库目录
+
+`master` 保留最初的调研和设计，脚本和离线测试在 `develop`。
+
+根目录的 `resources/` 和旧目录 `references/` 存放本地参考资料、测试数据和构建产物，不提交到仓库。`RelentlessRival/resources/` 存放 RR 运行所需的脚本，需要提交。

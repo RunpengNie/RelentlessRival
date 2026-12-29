@@ -123,6 +123,8 @@ def check_commands(reference, extra_programs=()):
 
     def size(form, side):
         op, *args = form
+        if op == "up-get-upgrade-id":
+            raise ValueError("DE 188329 rejects up-get-upgrade-id (ERR2004); use up-get-object-type-data field 82")
         if op in ("or", "and", "not", "nand", "nor"):
             if side != "Fact" or len(args) != (1 if op == "not" else 2):
                 raise ValueError(form)

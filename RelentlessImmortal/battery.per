@@ -1,0 +1,551 @@
+; 2889 enters only for role 2. Keep the host's fire loop and state
+; write-back, not its regroup, formation advance, pursuit or dodge orders.
+(defconst rim-gun-id 890)
+(defconst rim-gun-owner 891)
+(defconst rim-front-range 1366)
+(defconst rim-battery-safe 1367)
+(defconst rim-battery-index 1368)
+(defconst rim-hull-hit 1369)
+(defconst rim-hull-class 1370)
+(defconst rim-hull-action 1371)
+(defconst rim-hull-target 1372)
+(defconst rim-hull-range 1373)
+(defconst rim-hull-min 1374)
+(defconst rim-destination-x 1375)
+(defconst rim-destination-y 1376)
+(defconst rim-battery-plan 1377)
+(defconst rim-battery-limit 1378)
+(defconst rim-check-x 1379)
+(defconst rim-check-y 1380)
+(defconst rim-counter-owner 1381)
+(defconst rim-prior-wave 1385)
+(defconst rim-prior-defense 1386)
+(defconst rim-enemy-gun-x 1496)
+(defconst rim-enemy-gun-y 1497)
+(defconst rim-return-fire 1498)
+(defconst rim-fort-request 1499)
+(defconst rim-keep-offset 1533)
+
+(defrule
+    (up-compare-goal var93 == 27)
+=>
+    (up-jump-direct c: 2920)
+)
+
+(defrule
+    (true)
+=>
+    (up-jump-direct c: 3041)
+)
+
+; 9942: only a screened, already in-range first shot can join the wave.
+; A new fort at the same wall must not pull a deployed gun forward.
+(defrule
+    (goal rim-wave 1)
+=>
+    (up-remove-objects search-local 2 == 951)
+    (up-remove-objects search-local 2 == 954)
+)
+
+(defrule
+    (true)
+=>
+    (up-get-search-state rim-local)
+    (up-jump-direct c: 9944)
+)
+
+; 4834: prefer the wave's actual emplacement, then a known enemy Castle.
+; In open combat trail the army instead of leading it towards a target.
+(defrule
+    (or (goal rim-wave 1) (and (up-compare-goal rim-fort-request > 0)
+                                (up-compare-goal rim-fort-request g:== rim-gun-id)))
+    (up-modify-sn sn-focus-player-number g:= rim-gun-owner)
+    (player-in-game focus-player)
+    (stance-toward focus-player enemy)
+    (players-stance focus-player enemy)
+    (up-set-target-by-id g: rim-gun-id)
+    (up-object-data 20 g:== rim-gun-owner)
+    (up-object-data 19 == 2)
+    (up-object-data 10 > 0)
+=>
+    (up-modify-goal rim-keep-id g:= rim-gun-id)
+    (up-modify-goal rim-keep-owner g:= rim-gun-owner)
+    (set-goal rim-keep-offset 15)
+    (up-get-object-data 10 rim-fort-hp)
+    (up-get-point position-object rim-keep-x)
+)
+
+(defrule
+    (goal rim-wave 0)
+    (goal rim-keep-id -1)
+    (up-compare-goal rim-remote > 0)
+    (up-set-target-object search-remote c: 0)
+=>
+    (up-get-object-data 0 rim-keep-id)
+    (up-get-object-data 20 rim-keep-owner)
+    (set-goal rim-keep-offset 15)
+    (up-get-object-data 10 rim-fort-hp)
+    (up-get-point position-object rim-keep-x)
+)
+
+(defrule
+    (up-point-explored rim-keep-x != 0)
+    (or (and (up-compare-goal rim-keep-id > 0) (up-point-distance rim-keep-x rim-home-x >= 24))
+        (and (and (goal rim-wave 0) (goal rim-keep-id -1))
+             (and (up-compare-goal rim-watch > 0)
+                  (and (up-compare-flag boolvar79 c:== 65536) (up-point-distance rim-keep-x rim-home-x > 18)))))
+=>
+    (up-copy-point rim-nest-x rim-keep-x)
+    (up-lerp-tiles rim-nest-x rim-home-x g: rim-keep-offset)
+    (up-bound-point rim-nest-x rim-nest-x)
+    (set-goal rim-keep-step 2)
+)
+
+; Keep the gun behind its screen. Detached parties crossing the firing
+; position are not escorts.
+(defrule
+    (true)
+=>
+    (up-full-reset-search)
+    (up-set-target-point rim-nest-x)
+    (up-filter-distance c: -1 c: 9)
+    (up-find-local c: archery-class c: 60)
+    (up-find-local c: cavalry-archer-class c: 24)
+    (up-find-local c: 944 c: 16)
+    (up-remove-objects search-local 12 < 5)
+    (up-find-local c: infantry-class c: 60)
+    (up-find-local c: cavalry-class c: 40)
+    (up-find-local c: 947 c: 16)
+    (up-remove-objects search-local 81 == 1744)
+    (up-remove-objects search-local 81 == 1923)
+    (up-remove-objects search-local 73 >= 17)
+    (up-remove-objects search-local 73 == rim-patrol)
+    (up-remove-objects search-local 73 == rim-road-group)
+    (up-remove-objects search-local 73 == rim-parry-group)
+    (up-remove-objects search-local 17 > 0)
+    (up-remove-objects search-local 10 < 20)
+    (up-remove-objects search-local 5 == 605)
+    (up-set-target-point rim-keep-x)
+    (up-remove-objects search-local 44 > 14)
+    (up-get-point-distance rim-home-x rim-nest-x rim-screen-depth)
+    (up-set-target-point rim-home-x)
+    (up-remove-objects search-local 44 g:<= rim-screen-depth)
+    (up-set-target-point rim-nest-x)
+    (up-clean-search search-local -1 0)
+    (up-clean-search search-local 44 1)
+    (up-get-search-state rim-local)
+    (up-jump-direct c: 6109)
+)
+
+; 4836 calls once per opponent. Close contact or ranged fire always
+; vetoes the post. More distant cavalry requires a matching interceptor.
+(defrule
+    (true)
+=>
+    (up-reset-search 0 0 1 1)
+    (up-filter-include 4 -1 -1 -1)
+    (up-find-remote c: -1 c: 40)
+    (up-remove-objects search-remote 17 > 0)
+    (up-remove-objects search-remote 10 <= 0)
+    (up-get-search-state rim-local)
+    (up-modify-goal rim-approaching g:+ rim-remote)
+    (up-remove-objects search-remote 12 < 5)
+    (up-reset-search 0 0 1 0)
+    (up-filter-distance c: -1 c: 6)
+    (up-find-remote c: -1 c: 8)
+    (up-remove-objects search-remote 17 > 0)
+    (up-remove-objects search-remote 10 <= 0)
+    (up-get-search-state rim-local)
+    (up-modify-goal rim-nest-enemy g:+ rim-remote)
+    (up-reset-search 0 0 1 1)
+    (up-filter-distance c: -1 c: 13)
+    (up-find-remote c: cavalry-class c: 24)
+    (up-find-remote c: 947 c: 16)
+    (up-remove-objects search-remote 17 > 0)
+    (up-remove-objects search-remote 10 <= 0)
+    (up-clean-search search-remote -1 0)
+    (up-get-search-state rim-local)
+    (up-modify-goal rim-mounted-threat g:+ rim-remote)
+    (up-jump-direct c: 4837)
+)
+
+; 4843: group 0 is a same-pass snapshot, never a persistent assignment.
+; 0 = leave alone, 1/2 = home unless cleared, 3 = advance, 4 = on post.
+(defrule
+    (up-modify-goal rim-battery-index c:- 1)
+=>
+    (up-full-reset-search)
+    (up-set-group search-local c: 0)
+    (up-remove-objects search-local -1 g:!= rim-battery-index)
+    (set-goal rim-battery-plan 0)
+)
+
+(defrule
+    (up-set-target-object search-local c: 0)
+    (up-object-data 20 == my-player-number)
+    (up-object-data 61 <= 0)
+    (up-object-data 60 != 124)
+    (up-object-data 60 != 125)
+    (or (up-object-data 73 < 10) (and (goal rim-prior-wave 1) (goal rim-wave 1)))
+=>
+    (up-get-object-data 0 rim-launcher)
+    (up-get-object-data 2 rim-hull-class)
+    (up-get-object-data 5 rim-hull-action)
+    (up-get-object-data 12 rim-hull-range)
+    (up-modify-goal rim-hull-range c:* 100)
+    (up-get-object-data 23 rim-hull-target)
+    (up-get-object-data 35 rim-hull-hit)
+    (up-modify-goal rim-hull-hit g:max rim-hold)
+    (up-modify-goal rim-hull-hit g:max rim-move)
+    (up-get-object-data 50 rim-destination-x)
+    (up-get-object-data 51 rim-destination-y)
+    (up-get-object-data 62 rim-hull-min)
+    (up-get-point position-object rim-hull-x)
+    (up-set-target-point rim-hull-x)
+    (up-copy-point rim-check-x rim-hull-x)
+    (up-get-point-distance rim-hull-x rim-nest-x rim-battery-limit)
+    (up-modify-goal rim-battery-limit c:+ 5)
+    (up-modify-goal rim-battery-limit c:min 80)
+    (set-goal rim-battery-plan 1)
+    (up-jump-direct c: 6111)
+)
+
+; A stale tag, a packed enemy or a distant pursuit is not counter-fire.
+(defrule
+    (goal rim-battery-plan 1)
+    (goal rim-hull-class 954)
+    (goal rim-hull-action 600)
+    (goal rim-hull-hit 0)
+    (up-compare-goal rim-hull-target > 0)
+    (up-set-target-by-id g: rim-hull-target)
+    (up-object-data 2 == 954)
+    (up-object-data 10 > 0)
+    (up-object-data 44 g:>= rim-hull-min)
+    (up-object-data 45 g:<= rim-hull-range)
+    (up-get-object-data 20 rim-counter-owner)
+    (up-modify-sn sn-focus-player-number g:= rim-counter-owner)
+    (player-in-game focus-player)
+    (stance-toward focus-player enemy)
+    (players-stance focus-player enemy)
+    (or (up-point-distance rim-hull-x rim-home-x <= 6)
+        (or (and (goal rim-battery-safe 1) (up-point-distance rim-hull-x rim-nest-x <= 1))
+            (and (and (up-object-data 5 == 600) (up-object-target-data 10 > 0))
+                 (and (up-object-target-data 20 == my-player-number)
+                      (or (up-object-target-data 81 == 82) (up-object-target-data 81 == 109))))))
+=>
+    (set-goal rim-battery-plan 0)
+)
+
+(defrule
+    (goal rim-battery-plan 1)
+    (goal rim-battery-safe 1)
+    (or (goal rim-prior-wave 0) (and (goal rim-wave 1) (up-compare-goal rim-keep-id g:== rim-gun-id)))
+    (goal rim-hull-hit 0)
+    (up-set-target-object search-local c: 0)
+    (or (up-point-distance rim-hull-x rim-nest-x <= 1)
+        (up-path-distance rim-nest-x 1 g:<= rim-battery-limit))
+=>
+    (set-goal rim-battery-plan 2)
+    (set-goal rim-remote 0)
+    (set-strategic-number sn-focus-player-number 1)
+)
+
+; Check the hull and the approach, not just the final firing tile.
+(defrule
+    (goal rim-battery-plan 2)
+    (up-point-distance rim-hull-x rim-nest-x > 1)
+    (up-point-explored rim-check-x != 0)
+    (player-valid focus-player)
+    (player-in-game focus-player)
+    (stance-toward focus-player enemy)
+=>
+    (up-reset-search 0 0 1 1)
+    (up-set-target-point rim-check-x)
+    (up-filter-distance c: -1 c: 13)
+    (up-filter-include -1 -1 -1 -1)
+    (up-find-remote c: castle c: 1)
+    (up-find-remote c: 952 c: 1)
+    (up-find-remote c: town-center c: 1)
+    (up-find-remote c: 1665 c: 1)
+    (up-find-remote c: 1806 c: 1)
+    (up-filter-status c: 2 c: 1)
+    (up-find-status-remote c: castle c: 1)
+    (up-find-status-remote c: 952 c: 1)
+    (up-find-status-remote c: town-center c: 1)
+    (up-find-status-remote c: 1665 c: 1)
+    (up-find-status-remote c: 1806 c: 1)
+    (up-reset-search 0 0 1 0)
+    (up-filter-include 4 -1 -1 -1)
+    (up-find-remote c: -1 c: 24)
+    (up-remove-objects search-remote 17 > 0)
+    (up-remove-objects search-remote 10 <= 0)
+    (up-get-search-state rim-local)
+)
+
+(defrule
+    (goal rim-battery-plan 2)
+    (goal rim-remote 0)
+    (player-valid focus-player)
+    (player-in-game focus-player)
+    (stance-toward focus-player enemy)
+    (up-point-explored rim-check-x != 0)
+    (up-point-distance rim-check-x rim-nest-x > 10)
+=>
+    (up-lerp-tiles rim-check-x rim-nest-x c: 10)
+    (up-jump-rule -2)
+)
+
+(defrule
+    (goal rim-battery-plan 2)
+    (goal rim-remote 0)
+    (up-point-explored rim-check-x != 0)
+    (up-compare-sn sn-focus-player-number < 8)
+=>
+    (up-copy-point rim-check-x rim-hull-x)
+    (up-modify-sn sn-focus-player-number c:+ 1)
+    (up-jump-rule -3)
+)
+
+(defrule
+    (goal rim-battery-plan 2)
+    (goal rim-remote 0)
+    (up-point-explored rim-check-x != 0)
+=>
+    (set-goal rim-battery-plan 3)
+)
+
+(defrule
+    (goal rim-battery-plan 3)
+    (up-point-distance rim-hull-x rim-nest-x <= 1)
+=>
+    (set-goal rim-battery-plan 4)
+    (up-set-target-point rim-hull-x)
+    (up-modify-sn sn-focus-player-number g:= rim-keep-owner)
+    (up-reset-search 0 0 1 1)
+)
+
+(defrule
+    (goal rim-battery-plan 4)
+    (goal rim-hull-class 954)
+    (up-compare-goal rim-keep-id > 0)
+    (up-compare-goal rim-hull-target g:!= rim-keep-id)
+    (player-in-game focus-player)
+    (stance-toward focus-player enemy)
+    (players-stance focus-player enemy)
+    (up-add-object-by-id search-remote g: rim-keep-id)
+    (up-set-target-object search-remote c: 0)
+    (up-object-data 20 g:== rim-keep-owner)
+    (up-object-data 19 == 2)
+    (up-object-data 10 > 0)
+    (or (up-object-data 81 == 82) (or (up-object-data 81 == 109)
+        (and (goal rim-wave 1) (up-object-data 3 == 80))))
+    (up-object-data 45 >= 1400)
+    (up-object-data 45 g:<= rim-hull-range)
+    (up-object-data 44 g:>= rim-hull-min)
+=>
+    (up-target-objects 1 action-default -1 stance-stand-ground)
+    (up-log-data 0 "RI:P%d:TREBFIRE" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:UNIT=%d" g: rim-launcher)
+    (up-log-data 0 "RI:POSTID=%d" g: rim-keep-id)
+    (set-goal rim-battery-plan 0)
+)
+
+; At home, cancel an outward order. If cut off, stop rather than issuing
+; a fresh, unverified move. Packing and movement occur on separate pulses.
+(defrule
+    (or (goal rim-battery-plan 1) (goal rim-battery-plan 2))
+    (up-set-target-object search-local c: 0)
+    (or (up-point-distance rim-hull-x rim-home-x <= 6)
+        (and (goal rim-hull-class 951) (up-path-distance rim-home-x 0 == 65535)))
+=>
+    (set-goal rim-battery-plan 5)
+)
+
+(defrule
+    (up-compare-goal rim-battery-plan >= 4)
+    (or (and (goal rim-battery-plan 5) (or (goal rim-hull-action 610) (goal rim-hull-action 600)))
+        (and (goal rim-battery-plan 4) (and (goal rim-hull-action 610)
+             (up-point-distance rim-destination-x rim-nest-x > 1))))
+=>
+    (up-target-point 0 action-stop -1 stance-no-attack)
+)
+
+(defrule
+    (up-compare-goal rim-battery-plan >= 1)
+    (up-compare-goal rim-battery-plan <= 3)
+    (goal rim-hull-class 954)
+=>
+    (up-target-point 0 action-pack -1 stance-no-attack)
+    (up-log-data 0 "RI:P%d:TREBPACK" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:UNIT=%d" g: rim-launcher)
+)
+
+(defrule
+    (or (goal rim-battery-plan 1) (goal rim-battery-plan 2))
+    (goal rim-hull-class 951)
+    (or (and (up-compare-goal rim-hull-action != 610) (up-compare-goal rim-hull-action != -1))
+        (up-point-distance rim-destination-x rim-home-x > 4))
+=>
+    (up-target-point rim-home-x action-move -1 stance-no-attack)
+    (up-log-data 0 "RI:P%d:TREBBACK" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:UNIT=%d" g: rim-launcher)
+    (up-log-data 0 "RI:X=%d" g: rim-home-x)
+    (up-log-data 0 "RI:Y=%d" g: rim-home-y)
+)
+
+(defrule
+    (goal rim-battery-plan 3)
+    (goal rim-hull-class 951)
+    (or (up-compare-goal rim-hull-action != 610) (up-point-distance rim-destination-x rim-nest-x > 1))
+=>
+    (up-target-point rim-nest-x action-move -1 stance-no-attack)
+    (up-log-data 0 "RI:P%d:TREBMOVE" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:UNIT=%d" g: rim-launcher)
+    (up-log-data 0 "RI:POSTID=%d" g: rim-keep-id)
+    (up-log-data 0 "RI:X=%d" g: rim-nest-x)
+    (up-log-data 0 "RI:Y=%d" g: rim-nest-y)
+)
+
+; Deploy in place. Issuing an attack while packed lets the engine decide
+; where to unpack, even when the approach was safe at the previous check.
+(defrule
+    (goal rim-battery-plan 4)
+    (goal rim-hull-class 951)
+    (or (up-compare-goal rim-hull-action != 610) (up-point-distance rim-destination-x rim-nest-x <= 1))
+    (up-compare-goal rim-keep-id > 0)
+    (player-in-game focus-player)
+    (stance-toward focus-player enemy)
+    (players-stance focus-player enemy)
+    (up-set-target-by-id g: rim-keep-id)
+    (up-object-data 20 g:== rim-keep-owner)
+    (up-object-data 10 > 0)
+    (up-object-data 45 >= 1400)
+    (up-object-data 45 <= 1600)
+=>
+    (up-target-point 0 action-unpack -1 stance-stand-ground)
+)
+
+(defrule
+    (up-compare-goal rim-battery-index > 0)
+=>
+    (up-jump-direct c: 7796)
+)
+
+(defrule
+    (true)
+=>
+    (up-reset-group c: 0)
+    (up-jump-direct c: 9984)
+)
+
+; 6109-6110: 7794 has already excluded soldiers behind the proposed post.
+; Count pikemen and fast melee once each against approaching cavalry.
+(defrule
+    (goal rim-keep-step 2)
+    (up-compare-goal rim-local > 0)
+    (up-set-target-object search-local c: 0)
+    (up-path-distance rim-nest-x 0 <= 14)
+=>
+    (up-modify-goal rim-screen-total g:= rim-local)
+    (up-remove-objects search-local 12 > 1)
+    (up-create-group 0 0 c: 1)
+    (up-remove-objects search-local 81 != 93)
+    (up-get-search-state rim-local)
+    (up-modify-goal rim-interceptors g:= rim-local)
+    (up-set-group search-local c: 1)
+    (up-reset-group c: 1)
+    (up-remove-objects search-local 81 == 93)
+    (up-remove-objects search-local 13 < 110)
+    (up-get-search-state rim-local)
+    (up-modify-goal rim-interceptors g:+ rim-local)
+)
+
+(defrule
+    (true)
+=>
+    (up-full-reset-search)
+    (up-set-target-point rim-nest-x)
+    (up-filter-distance c: -1 c: 8)
+    (up-find-local c: castle c: 8)
+    (up-filter-status c: 2 c: 1)
+    (up-find-status-local c: castle c: 8)
+    (up-remove-objects search-local 19 != 2)
+    (up-remove-objects search-local 10 <= 0)
+    (up-remove-objects search-local 12 < 8)
+    (up-get-search-state rim-local)
+    (up-jump-direct c: 4835)
+)
+
+; 6111-6113: revalidate the attacker from the host scan. A packed gun may
+; deploy under the attacked post, but must never move towards the attacker.
+(defrule
+    (goal rim-hull-class 951)
+    (goal rim-hull-hit 0)
+    (up-compare-goal rim-hull-action != 610)
+    (up-compare-goal rim-time g:< rim-heavy-until)
+    (up-compare-goal rim-counter-id > 0)
+    (up-set-target-by-id g: rim-counter-id)
+    (up-object-data 2 == 954)
+    (up-object-data 5 == 600)
+    (up-object-data 10 > 0)
+    (up-object-data 45 >= 1400)
+    (up-object-data 45 <= 1600)
+    (up-object-target-data 20 == my-player-number)
+    (or (up-object-target-data 81 == 82) (up-object-target-data 81 == 109))
+    (up-object-target-data 10 > 0)
+    (up-object-target-data 44 <= 6)
+    (up-get-object-data 20 rim-counter-owner)
+    (up-modify-sn sn-focus-player-number g:= rim-counter-owner)
+    (player-in-game focus-player)
+    (stance-toward focus-player enemy)
+    (players-stance focus-player enemy)
+    (up-get-object-data 8 rim-enemy-gun-x)
+    (up-get-object-data 9 rim-enemy-gun-y)
+    (up-point-explored rim-enemy-gun-x == 15)
+=>
+    (up-target-point 0 action-unpack -1 stance-stand-ground)
+    (set-goal rim-battery-plan 0)
+)
+
+(defrule
+    (goal rim-hull-class 954)
+    (goal rim-hull-hit 0)
+    (up-compare-goal rim-time g:< rim-heavy-until)
+    (up-compare-goal rim-counter-id > 0)
+    (up-compare-goal rim-hull-target g:!= rim-counter-id)
+    (up-add-object-by-id search-remote g: rim-counter-id)
+    (up-set-target-object search-remote c: 0)
+    (up-object-data 2 == 954)
+    (up-object-data 5 == 600)
+    (up-object-data 10 > 0)
+    (up-object-data 44 g:>= rim-hull-min)
+    (up-object-data 45 g:<= rim-hull-range)
+    (up-object-target-data 20 == my-player-number)
+    (up-object-target-data 10 > 0)
+    (or (up-object-target-data 81 == 82) (up-object-target-data 81 == 109))
+    (up-get-object-data 20 rim-counter-owner)
+    (up-modify-sn sn-focus-player-number g:= rim-counter-owner)
+    (player-in-game focus-player)
+    (stance-toward focus-player enemy)
+    (players-stance focus-player enemy)
+    (up-get-object-data 8 rim-enemy-gun-x)
+    (up-get-object-data 9 rim-enemy-gun-y)
+    (up-point-explored rim-enemy-gun-x == 15)
+=>
+    (up-target-objects 1 action-default -1 stance-stand-ground)
+    (set-goal rim-battery-plan 0)
+    (up-log-data 0 "RI:P%d:COUNTERFIRE" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:UNIT=%d" g: rim-launcher)
+    (up-log-data 0 "RI:VICTIM=%d" g: rim-counter-id)
+)
+
+(defrule
+    (true)
+=>
+    (up-jump-direct c: 7798)
+)

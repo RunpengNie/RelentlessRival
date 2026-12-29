@@ -1,5 +1,5 @@
 ; Embedded after normal combat orders. State 0: observing, 1: raiding,
-; 2: returning. A charge and a raid never own the same group at once.
+; 2: returning. Group 18 is shared with worker focus, not interception.
 (defconst rim-raid-state 1052)
 (defconst rim-line-foe 1053)
 (defconst rim-raid-index 1054)
@@ -34,9 +34,10 @@
 (defconst rim-raid-train-timer 99)
 
 (defrule
-    (or (up-timer-status rim-raid-tick == timer-running)
+    (or (or (up-compare-goal rim-volley-id > 0) (up-compare-goal rim-push-open == 1))
+        (or (up-timer-status rim-raid-tick == timer-running)
         (and (goal rim-raid-state 0)
-             (or (current-age < castle-age) (up-timer-status rim-raid-rest == timer-running))))
+             (or (current-age < castle-age) (up-timer-status rim-raid-rest == timer-running)))))
 =>
     (up-jump-direct c: 9133)
 )
@@ -138,7 +139,6 @@
 (defrule
     (goal rim-raid-stage 3)
     (timer-triggered rim-line-timer)
-    (goal rim-quarry -1)
     (up-timer-status rim-rest-timer != timer-running)
 =>
     (up-full-reset-search)
@@ -504,6 +504,7 @@
     (goal rim-raid-fallback 1)
     (up-compare-goal rim-plan == 0)
     (up-compare-goal rim-counter == 0)
+    (up-compare-goal rim-treb-save == 0)
     (up-timer-status rim-raid-train-timer != timer-running)
     (or (up-compare-goal rim-raid-line != -301)
         (and (up-research-status c: ri-squires == research-complete)

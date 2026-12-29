@@ -1,0 +1,159 @@
+; 2942 admits only packed/deployed trebuchets here, not rams or cannons.
+; Group 2 contains siege and buildings, group 1 the mobile screen.
+(defconst rim-engine 1136)
+(defconst rim-rock 1137)
+(defconst rim-rock-index 1138)
+(defconst rim-impact-x 1139)
+(defconst rim-impact-y 1140)
+(defconst rim-rock-log 1141)
+(defconst rim-aimed-class 1530)
+(defconst rim-aim-next 1531)
+(defconst rim-host-gun 1532)
+(defconst rim-aim-index 1554)
+(defconst rim-aim-return 1555)
+; Per-pass list of actual counter-fire orders, not a single last shooter.
+(defconst rim-aim-first 1600)
+(defconst rim-aim-end 2100)
+
+(defrule
+    (true)
+=>
+    (up-set-group search-remote c: 2)
+    (up-remove-objects search-remote 2 != 954)
+    (up-remove-objects search-remote 10 <= 0)
+    (up-remove-objects search-remote 80 g:> varTmp4898)
+    (up-remove-objects search-remote 80 g:<= varTmp4884)
+    (up-get-search-state rim-local)
+    (up-modify-goal rim-rock-index g:= rim-remote)
+    (set-goal rim-rock 1)
+)
+
+(defrule
+    (up-compare-goal rim-rock-index > 0)
+    (up-modify-goal rim-rock-index c:- 1)
+    (up-set-target-object search-remote g: rim-rock-index)
+    (up-object-data 23 >= 0)
+    (up-object-data 5 == 600)
+    (up-object-target-data 20 == my-player-number)
+    (up-object-target-data 10 > 0)
+    (or (up-object-target-data 81 == 82) (up-object-target-data 81 == 109))
+    (up-get-object-data 8 rim-impact-x)
+    (up-get-object-data 9 rim-impact-y)
+    (up-point-explored rim-impact-x == 15)
+=>
+    (up-get-object-data 0 rim-return-fire)
+    (up-remove-objects search-remote -1 g:!= rim-rock-index)
+    (set-goal rim-rock-index 0)
+    (up-get-search-state rim-local)
+)
+
+(defrule
+    (up-compare-goal rim-rock-index > 0)
+=>
+    (up-jump-rule -2)
+)
+
+(defrule
+    (goal rim-remote 0)
+=>
+    (up-set-group search-remote c: 2)
+    (up-remove-objects search-remote 3 != 80)
+    (up-remove-objects search-remote 81 == house)
+    (up-remove-objects search-remote 81 == farm)
+    (up-remove-objects search-remote 10 <= 0)
+    (up-remove-objects search-remote 80 g:> varTmp4898)
+    (up-remove-objects search-remote 80 g:<= varTmp4884)
+    (up-get-search-state rim-local)
+    (set-goal rim-rock 2)
+)
+
+; Warwolf is only allowed a stationary, visible cluster. In team games
+; local searches cannot exclude every ally from the blast area.
+(defrule
+    (goal rim-remote 0)
+    (up-research-status c: ri-britons-warwolf == research-complete)
+    (up-players-in-game ally == 1)
+=>
+    (up-set-group search-remote c: 1)
+    (up-remove-objects search-remote 12 < 5)
+    (up-remove-objects search-remote 13 <= 0)
+    (up-remove-objects search-remote 2 == 913)
+    (up-remove-objects search-remote 2 == 922)
+    (up-remove-objects search-remote 5 != 600)
+    (up-remove-objects search-remote 17 > 0)
+    (up-remove-objects search-remote 10 <= 0)
+    (up-remove-objects search-remote 80 g:> varTmp4898)
+    (up-remove-objects search-remote 80 g:<= varTmp4884)
+    (up-clean-search search-remote 80 1)
+    (up-get-search-state rim-local)
+    (set-goal rim-rock 3)
+)
+
+(defrule
+    (goal rim-rock 3)
+    (up-compare-goal rim-remote >= 8)
+    (up-set-target-object search-remote c: 0)
+    (up-get-object-data 8 rim-impact-x)
+    (up-get-object-data 9 rim-impact-y)
+    (up-point-explored rim-impact-x == 15)
+=>
+    (up-set-target-point rim-impact-x)
+    (up-remove-objects search-remote 44 > 3)
+    (up-reset-search 1 1 0 0)
+    (up-filter-distance c: -1 c: 4)
+    (up-find-local c: -1 c: 1)
+    (up-get-search-state rim-local)
+    (up-reset-filters)
+    (up-set-group search-local c: 0)
+    (up-remove-objects search-local -1 g:!= varTmp4891)
+    (up-set-precise-target-point vec2Tmp566)
+    (set-goal rim-rock 4)
+)
+
+(defrule
+    (goal rim-rock 4)
+    (goal rim-local 0)
+    (up-compare-goal rim-remote >= 8)
+=>
+    (up-remove-objects search-remote -1 >= 1)
+    (set-goal rim-rock 5)
+)
+
+(defrule
+    (or (goal rim-rock 3) (goal rim-rock 4))
+=>
+    (up-reset-search 0 0 1 1)
+    (set-goal rim-remote 0)
+)
+
+(defrule
+    (goal rim-remote 0)
+    (up-compare-goal timeSec g:>= rim-rock-log)
+=>
+    (up-modify-goal rim-rock-log g:= timeSec)
+    (up-modify-goal rim-rock-log c:+ 15)
+    (up-log-data 0 "RI:P%d:TREBHOLD" c: my-player-number)
+    (up-log-data 0 "RI:SEC=%d" g: timeSec)
+    (up-log-data 0 "RI:UNIT=%d" g: rim-engine)
+    (up-log-data 0 "RI:STAGE=%d" g: rim-rock)
+)
+
+(defrule
+    (goal rim-remote 0)
+    (up-set-target-object search-local c: 0)
+    (up-object-data 21 != 3)
+    (up-object-data 5 != 610)
+    (up-object-data 61 <= 0)
+    (up-object-data 60 != 124)
+    (up-object-data 60 != 125)
+    (up-object-data 7 != 954)
+    (up-object-data 23 g:!= rim-keep-id)
+=>
+    (up-target-point 0 action-stop formation-ignore stance-no-attack)
+)
+
+(defrule
+    (or (goal rim-remote 0) (or (up-compare-goal varTmp4892 != 954) (up-compare-goal rim-hull-hit != 0)))
+=>
+    (up-jump-direct c: 2936)
+)

@@ -38,13 +38,54 @@ LOCAL = re.compile(
 )
 TOKEN = re.compile(r"(?<![\w-])(?:" + "|".join(sorted(civs.REPLACEMENTS)) + r")(?![\w-])")
 DRIVE_PREY = {3605, 8485, 8503, 8910, 9032}
-QUICK_WALL = {5656, 5657, 5673, 5674, 5675, 5676, 6095}
+QUICK_WALL = {5656, 5657, 5673, 5674, 5675, 5676}
 MODULES = ("economy", "forest", "relics", "breach", "charge", "handicap")
 RAID_ENTRY = 4911
 RAID_END = 4953
 RAID = HERE / "raid.per"
+FIELD_ENTRY = 6042
+FIELD_END = 6119
+FIELD = HERE / "field.per"
+TEAM_ENTRY = 4708
+TEAM_END = 4766
+TEAM = HERE / "battle.per"
+SUPPORT = HERE / "support.per"
+SUPPORT_ENTRY = 4817
+MARCH_ENTRY = 4850
+SUPPORT_END = 4860
+TREB = HERE / "treb.per"
+SIEGE = HERE / "siege.per"
+WALL_ENTRY = 1976
+RAM_ENTRY = 1987
+ESCORT_ENTRY = 2002
+WALL_END = 2007
+BUILD_ORDER_ENTRY = 7706
+GAP = HERE / "passage.per"
+GAP_ENTRY = 7763
+GAP_NEXT = 7767
+BATTERY = HERE / "battery.per"
+BATTERY_ENTRY = 7787
+BATTERY_END = 7814
+SCREEN_ENTRY = 6109
+SCREEN_END = 6114
+LATE_ORDER_ENTRY = 7820
+ROAM_ENTRY = 7835
+ROAM_END = 7844
+TRIBUTE_ENTRY = 8079
+GAP_CHECK = 8093
+FRONTIER = HERE / "frontier.per"
+FRONTIER_ENTRY = 8102
+FRONTIER_END = 8167
 # Each search state occupies four consecutive goals, including the two last-count fields.
 HOOKS = {"rim-neighbors": 730, "rim-kinds": 732, "rim-hunt-local": 734,
+         "rim-seat": 701, "rim-time": 702, "rim-home-x": 706, "rim-home-y": 707,
+         "rim-local": 712, "rim-remote": 714, "rim-no-escrow": 717,
+         "rim-watch": 821, "rim-wave": 823, "rim-home-scan": 863,
+         # Embedded battle and batch rules load before breach.per and charge.per.
+         "rim-wall-id": 723, "rim-slot": 724, "rim-siege-timer": 88, "rim-strength": 875, "rim-round": 847,
+         "rim-front": 839, "rim-need": 840, "rim-radius": 843, "rim-wall-start": 846,
+         "rim-next-group": 904, "rim-batch-start": 906, "rim-shooter": 851, "rim-victim": 852,
+         "rim-contact-x": 857, "rim-contact-y": 858,
          "rim-carcasses": 736, "rim-courier": 738, "rim-prey-x": 739, "rim-prey-y": 740,
          "rim-prey-hp": 741, "rim-lure-seat": 742, "rim-lure-timer": 89,
          "rim-kill-radius": 240, "rim-budgeted": 743, "rim-issued": 744,
@@ -75,7 +116,8 @@ def aliases(constants):
     lines = [f"(defconst {key} {value})" for key, value in HOOKS.items()]
     lines.extend(civs.aliases(constants))
     lines.extend(f"(defconst {key} {value})" for key, value in orders.GOALS.items())
-    lines.append(RAID.read_text("ascii").partition("(defrule")[0].rstrip())
+    for path in (RAID, FIELD, TEAM, TREB, SIEGE, SUPPORT, GAP, BATTERY, FRONTIER):
+        lines.append(path.read_text("ascii").partition("(defrule")[0].rstrip())
     return "\n".join(lines) + "\n"
 
 
@@ -594,63 +636,7 @@ def forest_regroup(number, text):
     return text
 
 
-def install_archer_moves(rules):
-    # Immortal repeats the entire precise-coordinate sequence, not just the
-    # move. Keep the first copy and restore normal tile addressing afterwards.
-    moves = {}
-    for number in (2405, 2613, 2619, 2620, 2720, 2758):
-        text = rules[number]
-        commands = re.findall(r"\((up-target-point \w+ action-move [\w-]+ [\w-]+)\)", text)
-        if len(commands) != 2 or commands[0] != commands[1]:
-            raise ValueError(f"Expected identical moves at rule {number}")
-        moves[number] = ["up-modify-sn sn-target-point-adjustment c:= 6", commands[0],
-                         "up-modify-sn sn-target-point-adjustment c:= 5"]
-        block = "\n\t\t".join(f"({action})" for action in moves[number])
-        repeated = f"{block}\n\t\t{block}"
-        if text.count(repeated) != 1:
-            raise ValueError(f"Expected a paired movement order at rule {number}")
-        rules[number] = text.replace(repeated, block)
-
-    # 2624 sets var121 to 1 for the archer controller. Regroup and march
-    # are shared with other controllers, which must retain their two orders.
-    # Inline the two return-only slots so no caller or later address moves.
-    back = "up-jump-direct g: ___ra2___"
-    for end, exits in ((2407, (2397, 2403, 2405)), (2621, (2408, 2615, 2619))):
-        if rules[end] != orders.rule(["true"], [back]):
-            raise ValueError(f"Expected a movement return at rule {end}")
-        jump = f"(up-jump-direct c: {end})"
-        for n in exits:
-            if rules[n].count(jump) != 1:
-                raise ValueError(f"Unexpected movement exit at rule {n}")
-            rules[n] = rules[n].replace(jump, f"({back})")
-
-    rules[2407] = rules[2406].rstrip()[:-1] + f"\n\t\t({back}))\n"
-    rules[2406] = rules[2405]
-    rules[2405] = orders.rule(["up-compare-goal var121 == 0"], moves[2405])
-
-    # Compute the same distance cutoff in two slots instead of three.
-    # The near and far lists receive different orders and must stay disjoint.
-    rules[2610] = orders.rule(["up-modify-goal varTmp4515 c:= -1000", "up-compare-sn 130 < 50"],
-                              ["up-modify-goal varTmp4515 c:+ 500"])
-    rules[2611] = orders.rule(["true"], [
-        "up-create-group 0 0 c: 0", "up-get-point-distance vec229 vec225 varTmp4513",
-        "up-modify-goal varTmp4514 s:= 137", "up-modify-goal varTmp4514 c:* 3",
-        "up-modify-goal varTmp4515 g:+ varTmp4513", "up-modify-goal varTmp4515 g:- varTmp4514",
-        "up-modify-goal varTmp4515 c:max 0", "up-set-precise-target-point vec229",
-        "up-remove-objects search-local object_data-to-precise g:>= varTmp4515", "up-get-search-state vec41",
-    ])
-    other = "up-compare-goal var121 != 1"
-    rules[2612] = orders.rule([other, "up-compare-goal vec41_F != 0"], moves[2613])
-
-    rules[2616] = rules[2617]
-    rules[2617] = before(rules[2618], "(up-remove-objects search-local object_data-player c:!= my-player-number)",
-                         "(up-reset-search _false _false _true _true)")
-    rules[2618] = orders.rule([other, "up-compare-goal var104 >= 9"], moves[2619])
-    rules[2620] = orders.rule([other], moves[2620])
-    rules[2621] = orders.rule(["true"], [*moves[2620], back])
-
-
-def wall_survey(number, text):
+def quick_wall(number, text):
     if number == 5670:
         return before(text, "(not (up-can-build-line _true_ vec2Tmp113 c: palisade-wall))",
                       "(not (or (map-type 12) (map-type 196)))",
@@ -665,39 +651,6 @@ def wall_survey(number, text):
                       "(up-compare-goal vec2Tmp114_x >= 0)", "(up-compare-goal vec2Tmp114_y >= 0)",
                       "(up-compare-goal vec2Tmp114_x g:< rim-map-x)", "(up-compare-goal vec2Tmp114_y g:< rim-map-y)",
                       "(up-can-build-line _true_ vec2Tmp114 c: palisade-wall)")
-    if number == 6042:
-        return text.replace("(nand ", "(or (or (map-type 12) (map-type 196)) (nand ", 1).replace(
-            "\n\t\t=>", ")\n\t\t=>")
-    if number == 6056:
-        return text.replace("(up-set-precise-target-point vec2Tmp167)", "(up-set-target-point vec2Tmp167)")
-    if number == 6062:
-        # A rounded division of a negative diagonal can yield (0,0).
-        # Both adjacent axes must advance by at most one tile per step.
-        return re.sub(r"\(up-get-point-distance vec21 vec2Tmp169 varTmp1849\).*?"
-                      r"\(up-modify-goal vec2Tmp169_y g:/ varTmp1849\)",
-                      "(up-modify-goal vec2Tmp169_x c:min 1)\n"
-                      "\t\t(up-modify-goal vec2Tmp169_x c:max -1)\n"
-                      "\t\t(up-modify-goal vec2Tmp169_y c:min 1)\n"
-                      "\t\t(up-modify-goal vec2Tmp169_y c:max -1)", text, flags=re.S)
-    if number == 6066:
-        return text.replace('(chat-local-to-self "critical bug fjgh")',
-                            '(up-log-data 0 "RI:P%d:WALLVECTOR" c: my-player-number)\n'
-                            '\t\t(up-log-data 0 "RI:SEC=%d" g: timeSec)')
-    if number in (6068, 6069, 6078, 6079, 6080):
-        # DE evaluates both sides of logical operators. Check bounds as
-        # separate facts before querying terrain, not inside the same NOR.
-        point = {6068: "vec2141", 6069: "vec2142", 6078: "vec2147"}.get(number, "vec2Tmp173")
-        facts = [f"(up-compare-goal {point}_{axis} >= 0)" for axis in "xy"]
-        facts += [f"(up-compare-goal {point}_{axis} g:< vec2Tmp166_{axis})" for axis in "xy"]
-        facts.append(f"(up-point-explored {point} != 0)")
-        facts += [f"(not (up-point-contains {point} c: class-{resource}))"
-                  for resource in ("tree", "gold-mine", "stone-mine")]
-        return "\t(defrule\n\t\t" + "\n\t\t".join(facts) + "\n\t\t=>" + text.split("=>", 1)[1]
-    if number == 6093:
-        return before(text, "(up-full-reset-search)", "(up-bound-point vec2143 vec2143)",
-                      "(up-bound-point vec2144 vec2144)")
-    if number in (6094, 6095):
-        return before(text, "=>", "(up-point-explored vec2143 != 0)")
     return text
 
 
@@ -709,20 +662,191 @@ def embedded_rules(path):
     return rules
 
 
-def local_wall_search():
-    # Replace the sweep over every map object ID with two owner-scoped
-    # searches. Don't index or take a remainder on an empty wall list.
-    def walls(inactive):
-        find = "up-find-status-local" if inactive else "up-find-local"
-        setup = ["up-reset-search 1 0 0 0", "up-filter-status c: 2 c: 1"] if inactive else ["up-full-reset-search"]
-        return orders.rule(["true"], [
-            *setup, f"{find} c: class-wall c: 240", f"{find} c: class-gate c: 240",
-            "up-remove-objects search-local 81 == 64", "up-remove-objects search-local 81 == 88",
-            "up-clean-search search-local -1 0", "up-get-search-state vec41",
-        ])
+def field_rules():
+    # 6033 and the fall-through from 6040 must both skip the retired
+    # wall removals. Combat enters at 6042 or 6098 after the home check.
+    rules = embedded_rules(FIELD)
+    returns = {6043: FRONTIER_ENTRY, 6088: 6116, 6097: 7842, 6100: 9968, 6104: 9969,
+               6105: 9972, 6114: 9937, 6115: 9938, 6118: 6089}
+    # The client recorded an advancing batch cursor but zero saved members.
+    # Always store from index zero, with a literal ID, then consume the tagged prefix.
+    batches = [orders.rule([f"goal rim-next-group {i}"], [
+        f"up-create-group 0 0 c: {i}", f"up-get-group-size c: {i} rim-slot",
+        f"up-modify-group-flag 1 c: {i}", f"up-remove-objects search-local 73 == {i}",
+        "up-get-search-state rim-local", "up-modify-goal rim-batch-start g:- rim-local",
+        "up-modify-goal rim-saved g:+ rim-slot", f"up-jump-direct c: {SCREEN_END}"]) for i in range(10, 13)]
+    _, screen = battery_rules()
+    rules[6106 - FIELD_ENTRY:6106 - FIELD_ENTRY] = batches + screen
+    if len(rules) != FIELD_END - FIELD_ENTRY or any(
+            f"(up-jump-direct c: {target})" not in rules[address - FIELD_ENTRY]
+            for address, target in returns.items()):
+        raise ValueError("Field rules must fit and return to the original combat addresses")
+    skip = orders.rule(["true"], [f"up-jump-direct c: {FIELD_END}"])
+    return [skip, *rules]
 
-    return [walls(False), orders.rule(["up-compare-goal vec41_F >= 240"], ["up-jump-direct c: 6047"]),
-            walls(True), orders.rule(["up-compare-goal vec41_F < 2"], ["up-jump-direct c: 6096"])]
+
+def team_rules():
+    rules = embedded_rules(TEAM)
+    if len(rules) != TEAM_END - TEAM_ENTRY or f"(up-jump-direct c: {SUPPORT_ENTRY})" not in rules[-1]:
+        raise ValueError(f"Invalid battlefield layout: {len(rules)} rules")
+    return rules
+
+
+def siege_rules():
+    rules = embedded_rules(SIEGE)
+    returns = {1976: WALL_END, 1977: WALL_END, RAM_ENTRY - 1: WALL_END,
+               ESCORT_ENTRY - 1: MARCH_ENTRY, ESCORT_ENTRY: 9944, 2003: 9946, 2005: 9946, 2006: 9946}
+    if len(rules) != WALL_END - WALL_ENTRY or any(
+            f"(up-jump-direct c: {target})" not in rules[address - WALL_ENTRY]
+            for address, target in returns.items()):
+        raise ValueError("Invalid wall search, ram or escort return address")
+    return rules
+
+
+def support_rules():
+    rules = embedded_rules(SUPPORT)
+    if (len(rules) != SUPPORT_END - SUPPORT_ENTRY
+            or "(up-jump-direct c: 7791)" not in rules[4834 - SUPPORT_ENTRY]
+            or "(up-jump-direct c: 4844)" not in rules[4841 - SUPPORT_ENTRY]
+            or "(up-jump-direct c: 7795)" not in rules[4836 - SUPPORT_ENTRY]
+            or "(up-jump-rule -1)" not in rules[4842 - SUPPORT_ENTRY]
+            or "(up-jump-direct g: rim-aim-return)" not in rules[4843 - SUPPORT_ENTRY]
+            or "(up-jump-direct c: 9878)" not in rules[MARCH_ENTRY - SUPPORT_ENTRY - 1]
+            or "(up-jump-direct c: 9923)" not in rules[-1]):
+        raise ValueError(f"Invalid support or ram march layout: {len(rules)} rules")
+    return rules
+
+
+def build_order_rules(rules, first, stop, resume):
+    """Keep the host's loader and all coefficients; share the empty stone column."""
+    stone = stop - 2
+    packed = []
+    for index in range(first, resume, 6):
+        guard, *columns, tail = rules[index:index + 6]
+        plan = re.search(r"\(up-compare-sn 162 c:!= (\d+)\)", guard)
+        if (not plan or f"(up-jump-direct c: {index + 6})" not in guard
+                or "(up-modify-goal vec411_S g:= var2561)" not in tail):
+            raise ValueError(f"Unexpected build order dispatch at {index}")
+        for offset, column in enumerate(columns):
+            # The leading up-modify-goal was a fact in an unconditional rule.
+            # Execute it only for the selected plan, before the other writes.
+            ops = re.findall(r"\(([^()]+)\)", column)
+            if (not all(op.startswith("up-modify-goal ") for op in ops[:-2])
+                    or ops[-2:] != [f"up-modify-goal ___ra1___ c:= {index + offset + 2}",
+                                    "up-jump-direct c: _fcn_dynamic_load_BO"]):
+                raise ValueError(f"Unexpected build order column at {index + offset + 1}")
+            if offset == 3:
+                if ops[:-2] != ["up-modify-goal vec411_G g:= var2561", "up-modify-goal var2559 c:= 0"]:
+                    raise ValueError("Cannot share a nonempty stone column")
+                continue
+            dest = stone if offset == 2 else first + len(packed) + 1
+            ops[-2] = f"up-modify-goal ___ra1___ c:= {dest}"
+            packed.append(orders.rule([f"up-compare-sn 162 == {plan[1]}"], ops))
+    packed.extend([
+        orders.rule(["true"], [f"up-jump-direct c: {resume}"]),
+        orders.rule(["true"], ["up-modify-goal vec411_G g:= var2561", "up-modify-goal var2559 c:= 0",
+                               f"up-modify-goal ___ra1___ c:= {stone + 1}", "up-jump-direct c: _fcn_dynamic_load_BO"]),
+        orders.rule(["true"], ["up-modify-goal vec411_S g:= var2561", f"up-jump-direct c: {resume}"]),
+    ])
+    if len(packed) != stop - first or any(s.count("(") - 1 > 32 for s in packed):
+        raise ValueError("Invalid build order column layout")
+    return packed
+
+
+def passage_rules():
+    rules = embedded_rules(GAP)
+    split = BATTERY_ENTRY - GAP_ENTRY
+    if len(rules) != split + FRONTIER_ENTRY - GAP_CHECK:
+        raise ValueError(f"Unexpected passage layout: {len(rules)}")
+    return rules[:split], rules[split:]
+
+
+def battery_rules():
+    battery = embedded_rules(BATTERY)
+    split = BATTERY_END - BATTERY_ENTRY
+    if (len(battery) != split + SCREEN_END - SCREEN_ENTRY
+            or "(up-jump-direct c: 4835)" not in battery[split + 1]
+            or "(up-jump-direct c: 7798)" not in battery[-1]):
+        raise ValueError("Unexpected battery and screen layout")
+    return battery[:split], battery[split:]
+
+
+def frontline_rules():
+    gap, _ = passage_rules()
+    battery, _ = battery_rules()
+    if (len(battery) != BATTERY_END - BATTERY_ENTRY
+            or f"(up-jump-direct c: {GAP_CHECK})" not in gap[1]
+            or "(up-jump-direct c: 9957)" not in gap[GAP_NEXT - GAP_ENTRY]
+            or "(up-jump-direct c: 9957)" not in gap[-1]
+            or "(up-jump-direct c: 9944)" not in battery[7790 - BATTERY_ENTRY]
+            or "(up-jump-direct c: 6109)" not in battery[7794 - BATTERY_ENTRY]
+            or "(up-jump-direct c: 4837)" not in battery[7795 - BATTERY_ENTRY]
+            or "(up-jump-direct c: 6111)" not in battery[7797 - BATTERY_ENTRY]
+            or "(up-jump-direct c: 9984)" not in battery[-1]):
+        raise ValueError(f"Unexpected passage/battery layout: {len(gap)}, {len(battery)}")
+    return gap + battery
+
+
+def frontier_rules():
+    _, checks = passage_rules()
+    rules = embedded_rules(FRONTIER)
+    split = FRONTIER_END - FRONTIER_ENTRY
+    patrol, roam = rules[:split], rules[split:]
+    if (len(roam) != ROAM_END - ROAM_ENTRY
+            or "(up-jump-direct c: 7783)" not in checks[-1]
+            or f"(up-jump-direct c: {ROAM_ENTRY})" not in patrol[8104 - FRONTIER_ENTRY]
+            or "(up-jump-direct c: 7839)" not in patrol[8132 - FRONTIER_ENTRY]
+            or "(up-set-group search-local c: rim-patrol)" not in patrol[8160 - FRONTIER_ENTRY]
+            or "(up-jump-direct c: 6044)" not in patrol[-1]
+            or "(up-jump-direct c: 8105)" not in roam[3]
+            or f"(up-jump-direct c: {TEAM_ENTRY})" not in roam[-1]):
+        raise ValueError(f"Unexpected frontier layout: {len(patrol)}, {len(roam)}")
+    return checks + patrol, roam
+
+
+def tribute_rules(rules):
+    """The eight unrolled 11-rule blocks use identical physical scratch goals."""
+    first = rules[TRIBUTE_ENTRY:TRIBUTE_ENTRY + 11]
+    rows = []
+    for text in first:
+        text = text.replace("player-1", "focus-player").replace(
+            "up-compare-const 1 c:!= my-player-number", "up-compare-sn sn-focus-player-number c:!= my-player-number")
+        # One new prologue moves the two timing exits and next-seat target by one.
+        rows.append(text.replace("direct c: 8086)", "direct c: 8087)").replace("direct c: 8090)", "direct c: 8091)"))
+    return [
+        orders.rule(["true"], ["up-modify-goal rim-tribute-focus s:= sn-focus-player-number",
+                               "set-strategic-number sn-focus-player-number 1"]),
+        *rows,
+        orders.rule(["up-compare-goal var2619 > 0", "building-type-count market > 0",
+                     "up-compare-sn sn-focus-player-number < 8"],
+                    ["up-modify-sn sn-focus-player-number c:+ 1", "up-jump-direct c: 8080"]),
+        orders.rule(["true"], ["up-modify-sn sn-focus-player-number g:= rim-tribute-focus",
+                               f"up-jump-direct c: {FRONTIER_END}"]),
+    ]
+
+
+def install_battle(rules):
+    weights = [orders.rule([guard], actions) for guard, actions in civs.opening_weights(rules)]
+    weights.append(orders.rule(["true"], [f"up-jump-direct c: {TEAM_END}"]))
+    trebs = embedded_rules(TREB)
+    if len(weights) != TEAM_ENTRY - 4656 or len(trebs) != 11:
+        raise ValueError("Unexpected opening weights or trebuchet layout")
+    late = [orders.rule([guard], actions) for guard, actions in civs.late_weights(rules)]
+    late.append(orders.rule(["true"], [f"up-jump-direct c: {SUPPORT_END}"]))
+    if len(late) != SUPPORT_ENTRY - TEAM_END or any(t.count("(") - 1 > 32 for t in late):
+        raise ValueError("Unexpected late army weight layout")
+    rules[4656:TEAM_END] = weights + team_rules()
+    rules[TEAM_END:SUPPORT_END] = late + support_rules()
+    # Only the two trebuchet forms use role 2. Leave ram and cannon micro intact.
+    rules[2889] = orders.rule(["up-compare-goal var121 == 2"], [f"up-jump-direct c: {BATTERY_ENTRY}"])
+    rules[2943:2954] = trebs
+    rules[WALL_ENTRY:WALL_END] = siege_rules()
+    patrol, roam = frontier_rules()
+    # Plan 20 has real stone weights, so leave its six rules untouched.
+    opening = build_order_rules(rules, BUILD_ORDER_ENTRY, GAP_ENTRY, BATTERY_END)
+    rules[BUILD_ORDER_ENTRY:BATTERY_END] = opening + frontline_rules()
+    rules[LATE_ORDER_ENTRY:ROAM_END] = build_order_rules(rules, LATE_ORDER_ENTRY, ROAM_ENTRY, ROAM_END) + roam
+    rules[TRIBUTE_ENTRY:FRONTIER_END] = tribute_rules(rules) + patrol
 
 
 def guard_rules():
@@ -790,7 +914,154 @@ def adapt_rule(number, text, corners):
                       "(up-reset-cost-data rim-raid-state)", "(up-reset-cost-data rim-expand-until)",
                       "(set-goal rim-wild-victim -1)")
     if number == 3591:
-        text = before(text, "(up-modify-sn sn-target-point-adjustment c:= 5)", "(set-goal rim-pasture-after 0)")
+        text = before(text, "(up-modify-sn sn-target-point-adjustment c:= 5)",
+                      "(set-goal rim-pasture-after 0)", "(set-goal rim-rock-log 0)",
+                      "(up-reset-cost-data rim-ram-food)", "(set-goal rim-ram-priority 0)",
+                      "(up-reset-cost-data rim-parry-id)", "(up-reset-cost-data rim-treb-food)",
+                      "(up-reset-cost-data rim-treb-save)", "(set-goal rim-road-last -1)",
+                      "(set-goal rim-push-open 0)", "(set-goal rim-push-until 0)",
+                      "(set-goal rim-battery-safe 0)", "(set-goal rim-keep-id -1)", "(set-goal rim-gun-id -1)",
+                      "(up-reset-cost-data rim-claim)", "(set-goal rim-flank-side 16)",
+                      "(set-goal rim-avoid-until 0)", "(set-goal rim-bank-wood -1)",
+                      "(set-goal rim-mine-after 0)", "(set-goal rim-roam-turn 0)", "(set-goal rim-roam-until 0)",
+                      "(up-get-point position-self rim-avoid-x)",
+                      "(set-goal rim-civic-weight 0)", "(set-goal rim-fort-weight 0)", "(set-goal rim-fort-request 0)",
+                      "(up-get-point position-self rim-colony-x)", "(up-get-point position-self rim-rampart-x)")
+    if number == 3592:
+        return before(text, "(up-set-timer c: 1 c: 0)", "(set-goal rim-host-siege 0)",
+                      "(set-goal rim-aim-next rim-aim-first)")
+    if number in (7576, 7579, 7582):
+        # DE may not expose an order to pending/total counts until the next pass.
+        text = before(text, f"(up-jump-direct c: {number + 2})", "(set-goal rim-host-siege 1)")
+    if number == 6271:
+        # The host releases its escrow at 7690, before our end-of-pass order.
+        return before(text, "(up-modify-goal ___ra1___ c:= 6272)",
+                      "(up-modify-goal vec412_W g:max rim-treb-wood)",
+                      "(up-modify-goal vec412_G g:max rim-treb-gold)")
+    if number == 2777:
+        # Recheck the rebuilt list before 2778's empty-list exit, not inside
+        # the cycling fire loop where removing the final target breaks modulo.
+        return before(text, "(up-get-search-state vec41)",
+                      "(up-remove-objects search-remote 2 == 927)",
+                      "(up-remove-objects search-remote 2 == 939)")
+    if number in (6544, 6567):
+        return before(text, "(up-compare-flag boolvar157 c:== 1073741824)",
+                      "(or (goal rim-ram-priority 0) (building-type-count-total archery-range < 2))")
+    if number == 7467:
+        # This independent military builder uses the highest-scoring building.
+        return text.replace("(up-compare-goal timeSec c:> 4)", """(and (up-compare-goal timeSec c:> 4)
+\t\t\t(not (and (goal rim-ram-priority 1)
+\t\t\t\t(and (up-compare-goal var2276 == archery-range) (building-type-count-total archery-range >= 2)))))""")
+    if number == 6966:
+        # The host has already budgeted housing, villagers, the first TC and
+        # farms. Keep that floor across 495's reset and 7690's escrow release.
+        return before(text, "(up-modify-goal ___ra1___ c:= 6967)",
+                      "(up-modify-goal vec412_W g:max rim-ram-wood)",
+                      "(up-modify-goal vec412_G g:max rim-ram-gold)",
+                      "(up-modify-goal vec412_F g:max rim-ram-food)",
+                      "(up-modify-goal rim-bank-wood g:= vec444_W)",
+                      "(up-modify-goal rim-bank-wood g:+ vec412_W)",
+                      "(up-modify-goal rim-bank-wood c:+ rim-drop-price)",
+                      "(up-modify-goal rim-bank-wood c:+ 100)",
+                      "(up-modify-goal rim-bank-food g:= vec444_F)",
+                      "(up-modify-goal rim-bank-food g:+ vec412_F)",
+                      "(up-modify-goal rim-bank-food c:+ 20)")
+    if number == 2876:
+        return before(text, "=>", "(up-research-status c: ri-britons-warwolf == research-complete)")
+    if number == 2887:
+        return before(text, "=>", "(up-compare-goal var121 != 2)")
+    if number == 2937:
+        return before(text, "(up-get-object-data object_data-class-id varTmp4892)",
+                      "(up-get-object-data 0 rim-engine)", "(up-get-point position-object rim-hull-x)",
+                      "(set-goal rim-return-fire -1)", "(set-goal rim-aimed-class -1)",
+                      "(up-get-object-data 35 rim-hull-hit)", "(up-modify-goal rim-hull-hit g:max rim-hold)",
+                      "(up-modify-goal rim-hull-hit g:max rim-move)")
+    if number in (2958, 2973, 2975, 2977, 2982, 2986, 2999):
+        # Fire control must not cancel a transformation, chase, or aim at the ground.
+        return before(text, "=>", "(up-compare-goal var121 != 2)")
+    if number == 3000:
+        return orders.rule(["up-compare-goal varTmp4895 g:!= varTmp4910",
+                            "up-set-target-by-id g: varTmp4910",
+                            """or (up-compare-goal var121 != 2)
+            (or (and (and (goal rim-battery-safe 1)
+                          (and (or (goal rim-wave 1) (up-compare-flag boolvar79 c:== 65536))
+                               (up-point-distance rim-hull-x rim-nest-x <= 1)))
+                     (or (up-object-data 2 == 954)
+                         (or (up-compare-goal rim-keep-id < 0) (up-compare-goal varTmp4910 g:== rim-keep-id))))
+                (and (up-object-data 2 == 954)
+                     (or (up-point-distance rim-hull-x rim-home-x <= 6)
+                         (up-compare-goal varTmp4910 g:== rim-return-fire))))"""], [
+            "up-get-object-data 2 rim-aimed-class",
+            "up-target-objects _true action-default formation-ignore stance-stand-ground",
+            'up-log-data 0 "RI:P%d:GUNAIM" c: my-player-number',
+            'up-log-data 0 "RI:SEC=%d" g: timeSec',
+            'up-log-data 0 "RI:UNIT=%d" g: rim-engine',
+            'up-log-data 0 "RI:CLASS=%d" g: varTmp4892',
+            'up-log-data 0 "RI:VICTIM=%d" g: varTmp4910',
+            'up-log-data 0 "RI:TYPE=%d" g: varTmp4911'])
+    if number == 3001:
+        # The leading write also runs on the ground-fire jump from 2999.
+        return orders.rule(["up-modify-goal var3305 c:= 0", "up-compare-goal var121 == 2",
+                            "goal rim-aimed-class 954", "up-compare-goal rim-aim-next >= rim-aim-first",
+                            "up-compare-goal rim-aim-next < rim-aim-end"], [
+            "up-set-indirect-goal g: rim-aim-next g: rim-engine", "up-modify-goal rim-aim-next c:+ 1"])
+    if number in (3216, 3263):
+        # The formation and the individual target can report different forms of the same line.
+        target = "var134" if number == 3216 else "varTmp5091"
+        return before(text, "=>", "(or (up-compare-const rim-mangonel != 280)",
+                      "    (or (up-compare-goal timeSec g:>= rim-mass-until)",
+                      "        (or (up-compare-goal rim-engaged >= 3)",
+                      f"            (and (up-compare-goal {target} g:!= rim-mass-base)",
+                      f"                 (up-compare-goal {target} g:!= rim-mass-upgrade)))))")
+    if number == 4596:
+        # 4594 already refreshed vec41. Remember a live attacker, not every fort or packed gun.
+        return orders.rule([
+            "up-compare-goal varTmp1213 == 954", "up-set-target-object search-remote g: var498",
+            "up-object-data 5 == 600", "up-object-data 10 > 0", "up-object-target-data 20 == my-player-number",
+            "up-object-target-data 10 > 0",
+            "or (up-object-target-data 81 == 82) (up-object-target-data 81 == 109)",
+            "up-get-object-data 8 rim-enemy-gun-x", "up-get-object-data 9 rim-enemy-gun-y",
+            "up-point-explored rim-enemy-gun-x == 15"], [
+            "up-get-object-data 0 rim-counter-id", "up-modify-goal rim-heavy-until g:= timeSec",
+            "up-modify-goal rim-heavy-until c:+ 12"])
+    if number == 7575:
+        # Standard offensive purchases are made after live post/escort checks at 4838-4840.
+        text = text.replace("(up-compare-const trebuchet c:> 0)", """(and (up-compare-const trebuchet c:> 0)
+\t\t\t(or (up-compare-const rim-treb-site != 82)
+\t\t\t    (and (and (up-compare-goal var2435 == 0) (up-compare-goal timeSec g:< rim-heavy-until))
+\t\t\t         (and (and (up-compare-goal rim-hold == 0) (up-compare-goal rim-move == 0))
+\t\t\t              (and (up-compare-goal rim-plan == 0) (up-pending-objects c: trebuchet == 0))))))""")
+    if number == 7578:
+        return text.replace("(up-compare-goal var2437 s:< 366)",
+                            "(and (up-compare-goal rim-treb-save == 0) (up-compare-goal var2437 s:< 366))")
+    if number == 7581:
+        return text.replace("(up-compare-goal var2436 s:< 367)",
+                            "(and (up-compare-goal rim-treb-save == 0) (up-compare-goal var2436 s:< 367))")
+    if number == 4476:
+        return before(text, "(up-modify-sn 363 c:max 1)", "(up-modify-sn 363 g:max rim-expand-goal)")
+    if number == 6173:
+        return before(text, "=>", "(goal rim-expand-goal 0)")
+    if number == 6679:
+        text = before(text, "(nand (and (up-compare-goal timeSec c:> 1)",
+                      "(up-modify-sn 363 g:max rim-expand-goal)")
+        return text.replace("(building-type-count-total town-center s:< 363)",
+                            """(and (building-type-count-total town-center s:< 363)
+\t\t\t\t(or (goal rim-ram-priority 0) (building-type-count-total town-center < 2)))""")
+    # Bias only the first regular attempt. The initial expansion, emergency
+    # castle, placement checks, quotas and fallback attempts stay with the host.
+    if number in (6713, 6723):
+        center = "vec2292" if number == 6713 else "vec2298"
+        return before(text, "(up-jump-direct c: _fcn_placeBuildingOnResource)",
+                      f"(up-lerp-percent {center} rim-colony-x g: rim-civic-weight)")
+    if number == 7546:
+        return before(text, "(up-jump-direct c: _fcn_place_fort_at_camp)",
+                      "(up-lerp-percent vec2331 rim-rampart-x g: rim-fort-weight)")
+    if number == 7512:
+        return text.replace("(up-compare-flag boolvar695 c:== 8388608)",
+                            "(or (goal rim-early-fort 1) (up-compare-flag boolvar695 c:== 8388608))")
+    if number == 7529:
+        return text.replace("(up-compare-goal varTmp3027 c:< 200)",
+                            "(or (goal rim-early-fort 1) (up-compare-goal varTmp3027 c:< 200))")
     if number == 1562:
         return before(text, "(up-get-search-state vec41)",
                       "(up-remove-objects search-local 0 g:== rim-wild-victim)",
@@ -839,13 +1110,15 @@ def adapt_rule(number, text, corners):
     if number in QUICK_WALL:
         # Uncoordinated quickwalls and their cleanup must not override the gate.
         text = text.replace("\t\t=>", "\t\t(not (or (map-type 12) (map-type 196)))\n\t\t=>")
-    if 5670 <= number <= 5676 or 6042 <= number <= 6095:
-        text = wall_survey(number, text)
+    if 5670 <= number <= 5676:
+        text = quick_wall(number, text)
     if 6682 <= number <= 6743 or number == 6366:
         text = expansion(number, text)
     if number in (3591, 7201) or 8034 <= number <= 8072:
         text = market(number, text)
-    if number == 435 or 6096 <= number <= 6118 or 6257 <= number <= 6268:
+    if (number == 435 or SUPPORT_ENTRY <= number < SUPPORT_END or BUILD_ORDER_ENTRY <= number < BATTERY_END
+            or LATE_ORDER_ENTRY <= number < ROAM_END or TRIBUTE_ENTRY <= number < FRONTIER_END
+            or FIELD_ENTRY - 1 <= number < FIELD_END or 6257 <= number <= 6268):
         return text
 
     def local_token(match):
@@ -903,8 +1176,8 @@ def patched_source(data):
     corners = rules[483].split("\t\t=>\n")[1].rstrip()[:-1]
     orders.install(rules)
     install_raids(rules)
-    install_archer_moves(rules)
-    rules[6043:6047] = local_wall_search()
+    install_battle(rules)
+    rules[FIELD_ENTRY - 1:FIELD_END] = field_rules()
     # 9132 skips the old full-ID boar scan. The only path into these
     # slots is now 9735 -> raid -> guard -> first extension rule (9736).
     rules[9133:9140] = guard_rules()
@@ -944,7 +1217,7 @@ def package(data):
 
 
 def recall_control(data):
-    """Patch the released ZIP, not the development script with single archer moves."""
+    """Reproduce the original recall control from the archived 1.3 ZIP."""
     if hashlib.sha256(data).hexdigest() != RELEASE_13_SHA256:
         raise ValueError("Expected the original RI mod 1.3 archive; refusing to mix builds")
     entry = f"resources/_common/ai/{NAME}.per"

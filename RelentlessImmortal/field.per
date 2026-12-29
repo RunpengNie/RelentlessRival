@@ -1,0 +1,1110 @@
+; Combat callbacks in the retired automatic wall-cleanup slots.
+(defconst rim-charge 850)
+(defconst rim-aim-x 853)
+(defconst rim-aim-y 854)
+(defconst rim-opposition 868)
+(defconst rim-pikes 869)
+(defconst rim-hold-log-timer 60)
+(defconst rim-probe 1080)
+(defconst rim-gap-step 1081)
+(defconst rim-gap-used 1082)
+(defconst rim-razed 1083)
+(defconst rim-last-razed 1084)
+(defconst rim-advance-until 1085)
+(defconst rim-reinforcement 1086)
+(defconst rim-gap-x 1087)
+(defconst rim-gap-y 1088)
+(defconst rim-inside-x 1089)
+(defconst rim-inside-y 1090)
+(defconst rim-outside-x 1091)
+(defconst rim-outside-y 1092)
+(defconst rim-lane-x 1093)
+(defconst rim-lane-y 1094)
+(defconst rim-gap-dist 1095)
+(defconst rim-counter-until 1096)
+(defconst rim-counter-size 1097)
+(defconst rim-muster 1098)
+(defconst rim-light-food 1099)
+(defconst rim-scouts 1100)
+(defconst rim-light-delay 1101)
+(defconst rim-shooter-type 1102)
+(defconst rim-volley-id 1103)
+(defconst rim-volley-owner 1104)
+(defconst rim-volley-turn 1105)
+(defconst rim-volley-step 1106)
+(defconst rim-volley-target 1107)
+(defconst rim-volley-x 1108)
+(defconst rim-volley-y 1109)
+(defconst rim-volley-index 1110)
+(defconst rim-volley-dist 1111)
+(defconst rim-volley-range 1112)
+(defconst rim-volley-point 1114)
+(defconst rim-volley-mid-x 1115)
+(defconst rim-volley-mid-y 1116)
+(defconst rim-firing-x 1117)
+(defconst rim-firing-y 1118)
+(defconst rim-volley-tries 1119)
+(defconst rim-volley-total 1120)
+(defconst rim-reselect 1121)
+(defconst rim-volley-start-x 1122)
+(defconst rim-volley-start-y 1123)
+(defconst rim-volley-stride 1124)
+(defconst rim-volley-budget 1125)
+(defconst rim-route-index 1126)
+(defconst rim-route-limit 1127)
+(defconst rim-route-blocked 1128)
+(defconst rim-filtered 1129)
+(defconst rim-saved 1130)
+(defconst rim-read 1131)
+(defconst rim-ordered 1132)
+(defconst rim-volley-tag 1133)
+(defconst rim-dropped 1134)
+(defconst rim-drop-id 1135)
+(defconst rim-muster-timer 48)
+(defconst rim-armor-timer 49)
+(defconst rim-scout-food 1474)
+(defconst rim-scout-wood 1475)
+(defconst rim-scout-stone 1476)
+(defconst rim-scout-gold 1477)
+(defconst rim-advance-food 1478)
+(defconst rim-advance-wood 1479)
+(defconst rim-advance-stone 1480)
+(defconst rim-advance-gold 1481)
+(defconst rim-worker-hp 1507)
+(defconst rim-worker-armor 1508)
+(defconst rim-shot-damage 1509)
+(defconst rim-volley-cap 1510)
+(defconst rim-scout-type 1535)
+(defconst rim-scout-speed 1536)
+(defconst rim-scout-armor 1537)
+(defconst rim-scout-top 1538)
+(defconst rim-counter-speed 1539)
+(defconst rim-shortage 1540)
+(defconst rim-charge-cap 1541)
+(defconst rim-foe-action 1542)
+(defconst rim-run-x 1543)
+(defconst rim-run-y 1544)
+(defconst rim-cutoff-x 1545)
+(defconst rim-cutoff-y 1546)
+(defconst rim-route-x 1547)
+(defconst rim-route-y 1548)
+(defconst rim-outpaced 1549)
+(defconst rim-skip-x 1550)
+(defconst rim-skip-y 1551)
+(defconst rim-skip-radius 1552)
+(defconst rim-candidates 1553)
+
+; The host can set town size to 999. The original lock is restored at 9984.
+(defrule
+    (goal rim-home-scan 1)
+    (goal rim-alert 0)
+    (enemy-buildings-in-town)
+    (up-compare-sn sn-disable-defend-groups == 0)
+=>
+    (set-goal rim-home-scan 2)
+    (set-strategic-number sn-disable-defend-groups 1)
+)
+
+; A large population, a new castle or an attack order alone is not progress.
+(defrule
+    (true)
+=>
+    (set-goal rim-gap-step 0)
+    (set-goal rim-muster 0)
+    (set-goal rim-volley-step 0)
+    (set-goal rim-volley-tries 0)
+    (set-goal rim-volley-tag rim-riders)
+    (set-goal rim-dropped 0)
+    (set-goal rim-reselect 0)
+    (set-goal rim-volley-budget 48)
+    (up-jump-direct c: 8102)
+)
+
+(defrule
+    (goal rim-gap-used 0)
+    (current-age >= castle-age)
+    (building-type-count town-center > 0)
+    (soldier-count >= 24)
+    (or (up-compare-flag boolvar79 c:== 65536) (goal rim-wave 1))
+    (up-compare-goal rim-hold == 0)
+    (up-compare-goal rim-move == 0)
+    (goal rim-alert 0)
+    (up-timer-status rim-defend-timer != timer-running)
+    (up-compare-goal vec26_x >= 0)
+    (up-compare-goal vec26_y >= 0)
+    (up-point-distance vec26 rim-home-x > 24)
+=>
+    (up-full-reset-search)
+    (up-set-target-point vec26)
+    (up-filter-distance c: -1 c: 14)
+    (up-filter-include 4 -1 -1 -1)
+    (up-find-local c: -1 c: 240)
+    (up-remove-objects search-local 2 == 922)
+    (up-remove-objects search-local 17 > 0)
+    (up-remove-objects search-local 5 == 605)
+    (up-remove-objects search-local 10 <= 0)
+    (up-get-search-state rim-local)
+    (set-goal rim-gap-step 1)
+)
+
+(defrule
+    (goal rim-gap-step 1)
+    (up-compare-goal rim-local >= 20)
+=>
+    (up-remove-objects search-local 5 != 600)
+    (up-get-search-state rim-local)
+    (set-goal rim-gap-step 2)
+)
+
+(defrule
+    (goal rim-gap-step 2)
+    (up-compare-goal rim-local >= 3)
+=>
+    (up-get-fact 34 43 rim-razed)
+    (set-goal rim-gap-step 3)
+)
+
+(defrule
+    (up-compare-goal rim-gap-step < 3)
+=>
+    (set-goal rim-last-razed -1)
+)
+
+(defrule
+    (goal rim-gap-step 3)
+    (up-compare-goal rim-last-razed >= 0)
+    (up-compare-goal rim-time g:<= rim-advance-until)
+    (up-compare-goal rim-razed g:> rim-last-razed)
+=>
+    (up-full-reset-search)
+    (up-set-target-point rim-home-x)
+    (up-filter-distance c: -1 c: 26)
+    (up-find-local c: class-gate c: 1)
+    (up-filter-status c: 2 c: 1)
+    (up-find-status-local c: class-gate c: 1)
+    (up-get-search-state rim-local)
+    (set-goal rim-gap-step 4)
+)
+
+(defrule
+    (up-compare-goal rim-gap-step >= 3)
+=>
+    (up-modify-goal rim-last-razed g:= rim-razed)
+    (up-modify-goal rim-advance-until g:= rim-time)
+    (up-modify-goal rim-advance-until c:+ 5)
+)
+
+; Keep even an inactive gate. Without a gate, require a stranded reinforcement.
+(defrule
+    (goal rim-gap-step 4)
+    (goal rim-local 0)
+=>
+    (up-full-reset-search)
+    (up-set-target-point rim-home-x)
+    (up-filter-distance c: -1 c: 12)
+    (up-filter-include 4 -1 -1 -1)
+    (up-find-local c: -1 c: 40)
+    (up-remove-objects search-local 2 == 922)
+    (up-remove-objects search-local 17 > 0)
+    (up-remove-objects search-local 73 >= 7)
+    (up-remove-objects search-local 49 != 1)
+    (up-remove-objects search-local 13 <= 0)
+    (up-remove-objects search-local 10 <= 0)
+    (set-goal rim-gap-step 5)
+)
+
+(defrule
+    (goal rim-gap-step 5)
+    (up-set-target-object search-local c: 0)
+    (up-path-distance vec26 0 == 65535)
+=>
+    (up-get-object-data 0 rim-reinforcement)
+    (up-full-reset-search)
+    (up-set-target-point rim-home-x)
+    (up-filter-distance c: 4 c: 24)
+    (up-find-local c: class-wall c: 120)
+    (up-filter-status c: 2 c: 1)
+    (up-find-status-local c: class-wall c: 120)
+    (up-clean-search search-local -1 0)
+    (up-remove-objects search-local 20 != my-player-number)
+    (up-remove-objects search-local 73 == 6)
+    (up-remove-objects search-local 10 <= 0)
+    (up-set-target-point vec26)
+    (up-clean-search search-local 45 1)
+    (up-get-search-state rim-local)
+    (set-goal rim-gap-step 6)
+)
+
+(defrule
+    (goal rim-gap-step 6)
+    (up-compare-goal rim-local >= 4)
+    (up-set-target-object search-local c: 0)
+=>
+    (up-remove-objects search-local -1 >= 1)
+    (up-get-point position-object rim-gap-x)
+    (up-get-point-distance rim-home-x rim-gap-x rim-gap-dist)
+    (up-copy-point rim-lane-x rim-home-x)
+    (up-lerp-tiles rim-lane-x vec26 g: rim-gap-dist)
+    (up-bound-point rim-lane-x rim-lane-x)
+    (up-copy-point rim-inside-x rim-gap-x)
+    (up-lerp-tiles rim-inside-x rim-home-x c: 2)
+    (up-bound-point rim-inside-x rim-inside-x)
+    (up-copy-point rim-outside-x rim-gap-x)
+    (up-lerp-tiles rim-outside-x rim-home-x c: -2)
+    (up-bound-point rim-outside-x rim-outside-x)
+    (set-goal rim-gap-step 7)
+)
+
+(defrule
+    (goal rim-gap-step 7)
+    (up-point-distance rim-lane-x rim-gap-x <= 2)
+    (up-point-distance rim-outside-x rim-gap-x >= 2)
+    (up-point-explored rim-outside-x == 15)
+    (not (up-point-contains rim-outside-x c: class-wall))
+    (not (up-point-contains rim-outside-x c: class-gate))
+    (not (up-point-contains rim-outside-x c: 915))
+    (up-set-target-by-id g: rim-reinforcement)
+    (up-object-data 20 == my-player-number)
+    (up-path-distance rim-inside-x 1 <= 30)
+    (up-path-distance rim-outside-x 1 == 65535)
+    (up-set-target-object search-local c: 0)
+    (up-object-data 20 == my-player-number)
+    (up-object-data 2 == 927)
+=>
+    (up-target-point rim-gap-x action-delete -1 -1)
+    (set-goal rim-gap-used 1)
+    (up-log-data 0 "RI:P%d:WALLOPEN" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:X=%d" g: rim-gap-x)
+    (up-log-data 0 "RI:Y=%d" g: rim-gap-y)
+)
+
+; Only fund a screened, reachable fight. A large shortfall can justify
+; equipping an existing army, not building an entire second one.
+(defrule
+    (current-age >= castle-age)
+    (up-compare-goal rim-time g:< rim-counter-until)
+    (goal rim-quarry -1)
+    (up-compare-goal rim-strike-need <= 24)
+    (up-compare-goal rim-shortage > 0)
+    (or (up-compare-goal rim-shortage <= 6) (unit-type-count-total scout-cavalry-line g:>= rim-counter-size))
+    (or (goal rim-route-blocked 0) (up-compare-goal rim-shortage g:< rim-strike-need))
+    (up-compare-goal rim-plan == 0)
+    (up-compare-goal rim-hold == 0)
+    (up-compare-goal rim-move == 0)
+    (up-compare-const rim-stable-limit > 0)
+    (or (building-available stable) (building-type-count stable > 0))
+    (building-type-count town-center > 0)
+=>
+    (up-get-fact 26 scout-cavalry-line rim-scouts)
+    ; DE 188329 rejects up-get-upgrade-id. Read the active type as the host does.
+    (up-get-object-type-data c: scout-cavalry-line 82 rim-scout-type)
+    (up-get-object-type-data g: rim-scout-type 13 rim-scout-speed)
+    (up-get-object-type-data g: rim-scout-type 27 rim-scout-armor)
+    (up-modify-goal rim-scout-top g:= rim-scout-speed)
+    (up-modify-goal rim-scout-top c:%* 110)
+    (up-setup-cost-data 1 rim-scout-food)
+    (up-add-object-cost c: scout-cavalry c: 1)
+    (up-modify-goal rim-light-food g:= rim-scout-food)
+    (set-goal rim-light-delay 10)
+    (set-goal rim-muster 1)
+)
+
+; A hypothetical Husbandry bonus may justify research, never training.
+(defrule
+    (goal rim-muster 1)
+    (or (or (up-compare-goal rim-scout-top g:< rim-counter-speed)
+            (or (up-compare-goal rim-scout-type <= 0) (up-compare-goal rim-scout-armor < 0)))
+        (or (and (up-compare-goal rim-scout-speed g:< rim-counter-speed)
+                 (or (up-research-status c: ri-husbandry < research-unavailable)
+                     (up-research-status c: ri-husbandry == research-complete)))
+            (and (up-compare-goal rim-scout-armor < 3)
+                 (or (up-research-status c: ri-scale-barding-armor < research-unavailable)
+                     (up-research-status c: ri-scale-barding-armor == research-complete)))))
+=>
+    (set-goal rim-muster 0)
+)
+
+; The host releases its escrow before these callbacks. Until the age-up
+; starts, leave at least two villagers' food plus the price of the scout.
+(defrule
+    (goal rim-muster 1)
+    (current-age == castle-age)
+    (up-research-status c: ri-imperial-age < research-pending)
+    (goal rim-alert 0)
+    (up-timer-status rim-defend-timer != timer-running)
+=>
+    (up-setup-cost-data 1 rim-advance-food)
+    (up-add-object-cost c: villager c: 2)
+    (up-modify-goal rim-light-food g:= rim-advance-food)
+    (up-modify-goal rim-light-food g:max rim-bank-food)
+    (up-modify-goal rim-light-food g:+ rim-scout-food)
+    (up-setup-cost-data 1 rim-advance-food)
+    (up-add-research-cost c: ri-imperial-age c: 1)
+    (set-goal rim-light-delay 25)
+)
+
+; SN 352 is the host's remaining economy target. 6337 starts saving
+; within 15 of it; do not spend that reserve on cavalry upgrades either.
+(defrule
+    (goal rim-muster 1)
+    (current-age == castle-age)
+    (goal rim-alert 0)
+    (up-timer-status rim-defend-timer != timer-running)
+    (up-research-status c: ri-imperial-age == research-available)
+    (or (up-compare-sn 352 <= 15) (and (unit-type-count villager >= 65) (gold-amount g:>= rim-advance-gold)))
+=>
+    (up-modify-goal rim-advance-food g:+ rim-scout-food)
+    (up-modify-goal rim-light-food g:max rim-advance-food)
+    (set-goal rim-muster 2)
+)
+
+(defrule
+    (up-compare-goal rim-muster > 0)
+    (up-compare-goal rim-scouts g:< rim-counter-size)
+    (up-timer-status rim-muster-timer != timer-running)
+    (building-type-count-total stable == 0)
+    (up-pending-objects c: stable == 0)
+    (not (up-pending-placement c: stable))
+    (can-build stable)
+=>
+    (build stable)
+    (enable-timer rim-muster-timer 20)
+    (up-log-data 0 "RI:P%d:COUNTERSTABLE" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+)
+
+(defrule
+    (up-compare-goal rim-muster > 0)
+    (building-type-count stable > 0)
+    (up-compare-goal rim-scout-armor >= 3)
+    (up-compare-goal rim-scout-speed g:>= rim-counter-speed)
+    (up-compare-goal rim-scouts g:< rim-counter-size)
+    (up-timer-status rim-muster-timer != timer-running)
+    (up-pending-objects c: scout-cavalry-line == 0)
+    (food-amount g:>= rim-light-food)
+    (up-can-train rim-no-escrow c: scout-cavalry-line)
+=>
+    (set-goal rim-muster 3)
+    (up-train rim-no-escrow c: scout-cavalry-line)
+    (up-set-timer c: rim-muster-timer g: rim-light-delay)
+    (up-log-data 0 "RI:P%d:COUNTERTRAIN" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:LINE=%d" c: scout-cavalry-line)
+    (up-log-data 0 "RI:NEED=%d" g: rim-counter-size)
+    (up-log-data 0 "RI:FOODMIN=%d" g: rim-light-food)
+    (up-log-data 0 "RI:SPEED=%d" g: rim-scout-speed)
+    (up-log-data 0 "RI:ARMOR=%d" g: rim-scout-armor)
+)
+
+; The first scout must meet the same pierce threshold as its replacements.
+(defrule
+    (goal rim-muster 1)
+    (or (up-compare-goal rim-scout-armor < 3) (up-compare-goal rim-scouts >= 3))
+    (building-type-count stable > 0)
+    (building-type-count-total blacksmith == 0)
+    (up-pending-objects c: blacksmith == 0)
+    (up-timer-status rim-armor-timer != timer-running)
+    (can-build blacksmith)
+=>
+    (build blacksmith)
+    (enable-timer rim-armor-timer 20)
+)
+
+(defrule
+    (goal rim-muster 1)
+    (building-type-count stable > 0)
+    (up-compare-goal rim-scout-armor < 3)
+    (up-timer-status rim-armor-timer != timer-running)
+    (can-research ri-scale-barding-armor)
+=>
+    (research ri-scale-barding-armor)
+    (enable-timer rim-armor-timer 15)
+)
+
+(defrule
+    (goal rim-muster 1)
+    (up-compare-goal rim-scouts >= 3)
+    (up-compare-goal rim-scout-speed g:>= rim-counter-speed)
+    (goal rim-treb-save 0)
+    (up-timer-status rim-armor-timer != timer-running)
+    (can-research ri-chain-barding-armor)
+=>
+    (research ri-chain-barding-armor)
+    (enable-timer rim-armor-timer 15)
+)
+
+(defrule
+    (goal rim-muster 1)
+    (up-compare-goal rim-scouts >= 6)
+    (up-compare-goal rim-scout-speed g:>= rim-counter-speed)
+    (goal rim-treb-save 0)
+    (up-timer-status rim-armor-timer != timer-running)
+    (can-research ri-plate-barding-armor)
+=>
+    (research ri-plate-barding-armor)
+    (enable-timer rim-armor-timer 15)
+)
+
+; A local opportunity is not a deep raid. Hold the same worker while it is
+; exposed, even when the strategic player scan has already moved on.
+(defrule
+    (goal rim-volley-id -1)
+    (goal rim-push-open 0)
+=>
+    (up-modify-goal rim-volley-owner g:= rim-watch)
+    (up-copy-point rim-worker-center-x rim-search-x)
+    (up-copy-point rim-entrance-x rim-home-x)
+    (up-modify-goal rim-worker-radius g:= rim-search-radius)
+    (up-modify-goal rim-worker-min g:= rim-search-min)
+    (up-modify-goal rim-worker-max g:= rim-search-max)
+    (set-goal rim-worker-kind -2)
+)
+
+(defrule
+    (current-age >= castle-age)
+    (soldier-count >= 2)
+    (building-type-count town-center > 0)
+    (up-compare-goal rim-hold == 0)
+    (up-compare-goal rim-move == 0)
+    (up-compare-goal rim-raid-state == 0)
+    (goal rim-alert 0)
+    (up-timer-status rim-defend-timer != timer-running)
+    (or (up-compare-goal rim-worker-min != rim-patrol)
+        (and (goal rim-plan 0) (up-compare-goal rim-time g:< rim-roam-until)))
+    (or (up-compare-goal rim-worker-min != rim-inside-group)
+        (and (up-compare-goal rim-time g:< rim-push-until)
+             (and (up-point-explored rim-entrance-x == 15)
+                  (not (or (up-point-contains rim-entrance-x c: wall-class) (up-point-contains rim-entrance-x c: gate-class))))))
+    (up-compare-goal rim-volley-owner >= 1)
+    (up-compare-goal rim-volley-owner <= 8)
+    (up-modify-sn sn-focus-player-number g:= rim-volley-owner)
+    (player-valid focus-player)
+    (player-in-game focus-player)
+    (stance-toward focus-player enemy)
+    (players-stance focus-player enemy)
+=>
+    (set-goal rim-volley-step 1)
+)
+
+(defrule
+    (goal rim-volley-step 1)
+    ; A just-recalled patrol is free of tags, not free for a second order.
+    (or (up-compare-goal rim-out-stage != 6)
+        (or (up-compare-goal rim-volley-id > 0) (goal rim-push-open 1)))
+=>
+    (up-modify-sn sn-focus-player-number g:= rim-volley-owner)
+    (up-full-reset-search)
+    (up-set-target-point rim-worker-center-x)
+    (up-filter-distance c: -1 g: rim-worker-radius)
+    (up-find-remote c: 904 c: 80)
+    (up-remove-objects search-remote 71 g:< rim-worker-kind)
+    (up-remove-objects search-remote 17 > 0)
+    (up-remove-objects search-remote 19 != 2)
+    (up-remove-objects search-remote 10 <= 0)
+    (up-clean-search search-remote 44 1)
+    (up-get-search-state rim-local)
+    (up-modify-goal rim-volley-total g:= rim-remote)
+    (set-goal rim-volley-step 2)
+)
+
+(defrule
+    (goal rim-volley-step 2)
+    (up-compare-goal rim-volley-id > 0)
+    (goal rim-reselect 0)
+=>
+    (up-remove-objects search-remote 0 g:!= rim-volley-id)
+    (up-get-search-state rim-local)
+)
+
+(defrule
+    (goal rim-volley-step 2)
+    (up-compare-goal rim-remote > 0)
+    (up-modify-goal rim-volley-turn g:mod rim-remote)
+    (up-set-target-object search-remote g: rim-volley-turn)
+=>
+    (up-get-object-data 0 rim-volley-target)
+    (up-get-point position-object rim-volley-x)
+    (up-get-point-distance rim-volley-x rim-worker-center-x rim-worker-depth)
+    (up-modify-goal rim-volley-turn c:+ 1)
+    (up-modify-goal rim-volley-tries c:+ 1)
+    (set-goal rim-volley-step 3)
+)
+
+(defrule
+    (goal rim-volley-step 3)
+    (up-point-explored rim-volley-x == 15)
+    (or (up-compare-goal rim-worker-min != rim-inside-group)
+        (up-point-distance rim-volley-x rim-entrance-x g:> rim-worker-depth))
+    (up-object-data 20 g:== rim-volley-owner)
+    (up-object-data 2 == 904)
+=>
+    (up-get-object-data 10 rim-worker-hp)
+    (up-get-object-data 26 rim-worker-armor)
+    (up-get-object-data 27 rim-shot-damage)
+    (up-modify-goal rim-worker-armor g:max rim-shot-damage)
+    (set-goal rim-volley-cap 12)
+    (up-full-reset-search)
+    (up-set-target-point rim-volley-x)
+    (set-goal rim-volley-step 4)
+)
+
+(defrule
+    (goal rim-volley-step 4)
+    (goal rim-volley-id -1)
+=>
+    (up-filter-distance c: -1 c: 46)
+    (up-filter-include 4 -1 -1 -1)
+    (up-find-local c: archery-class c: 40)
+    (up-find-local c: cavalry-archer-class c: 24)
+    (up-find-local c: 944 c: 16)
+    (up-find-local c: 923 c: 16)
+    (up-find-local c: cavalry-class c: 24)
+    (up-find-local c: 947 c: 16)
+    (up-find-local c: infantry-class c: 32)
+    (up-find-local c: 957 c: 12)
+    (up-remove-objects search-local 73 g:< rim-worker-min)
+    (up-remove-objects search-local 73 g:> rim-worker-max)
+    (up-remove-objects search-local 5 == 600)
+    (up-remove-objects search-local 5 == 601)
+    (up-remove-objects search-local 5 == 605)
+    (up-remove-objects search-local 23 > 0)
+    (up-remove-objects search-local 81 == 1744)
+    (up-remove-objects search-local 81 == 1923)
+    (up-remove-objects search-local 0 g:== rim-wild-victim)
+    (up-clean-search search-local -1 0)
+    (set-goal rim-volley-step 5)
+)
+
+(defrule
+    (goal rim-volley-step 4)
+    (up-compare-goal rim-volley-id > 0)
+=>
+    (up-set-group search-local c: rim-riders)
+    (up-remove-objects search-local 20 != my-player-number)
+    (up-remove-objects search-local 73 g:!= rim-volley-tag)
+    (up-create-group 0 0 c: rim-riders)
+    (up-modify-group-flag 0 c: rim-riders)
+    (set-goal rim-volley-tag -2)
+    (set-goal rim-volley-step 5)
+)
+
+(defrule
+    (goal rim-volley-step 5)
+=>
+    (up-remove-objects search-local 17 > 0)
+    (up-remove-objects search-local 10 <= 0)
+    (up-clean-search search-local 44 1)
+    (up-remove-objects search-local -1 >= 12)
+    (up-remove-objects search-local 35 > 0)
+    (up-remove-objects search-local 44 > 46)
+    (up-get-search-state rim-local)
+    (up-modify-goal rim-volley-index g:= rim-local)
+    (set-goal rim-volley-step 6)
+)
+
+; A bow can shoot across a wall. A melee unit needs a route to the worker;
+; a bow out of range may instead have a route to an explored firing tile.
+(defrule
+    (goal rim-volley-step 6)
+    (up-compare-goal rim-volley-index > 0)
+    (up-modify-goal rim-volley-index c:- 1)
+    (up-set-target-object search-local g: rim-volley-index)
+    (up-get-object-data 44 rim-volley-dist)
+    (up-get-object-data 12 rim-volley-range)
+    (up-modify-goal rim-volley-range c:max 1)
+    (up-compare-goal rim-volley-dist g:> rim-volley-range)
+    (up-modify-goal rim-volley-dist c:+ 5)
+    (up-path-distance rim-volley-x 1 g:> rim-volley-dist)
+=>
+    (up-get-point position-object rim-volley-mid-x)
+    (up-copy-point rim-firing-x rim-volley-x)
+    (up-modify-goal rim-volley-range c:- 1)
+    (up-lerp-tiles rim-firing-x rim-volley-mid-x g: rim-volley-range)
+    (up-bound-point rim-firing-x rim-firing-x)
+    (set-goal rim-volley-step 7)
+)
+
+(defrule
+    (goal rim-volley-step 7)
+    (or (goal rim-volley-range 0) (or (up-point-explored rim-firing-x == 0)
+        (up-path-distance rim-firing-x 1 g:> rim-volley-dist)))
+=>
+    (up-remove-objects search-local -1 g:== rim-volley-index)
+    (up-get-search-state rim-local)
+)
+
+(defrule
+    (goal rim-volley-step 7)
+=>
+    (set-goal rim-volley-step 6)
+)
+
+(defrule
+    (goal rim-volley-step 6)
+    (up-compare-goal rim-volley-index > 0)
+=>
+    (up-jump-rule -4)
+)
+
+(defrule
+    (goal rim-volley-step 6)
+    (up-compare-goal rim-local > 0)
+    (goal rim-volley-id -1)
+    (up-set-target-object search-local c: 0)
+=>
+    ; Estimate two hits per soldier using the first reachable unit and
+    ; the higher armor value. Do not resize a group on every follow-up.
+    (up-get-object-data 28 rim-shot-damage)
+    (up-modify-goal rim-shot-damage g:- rim-worker-armor)
+    (up-modify-goal rim-shot-damage c:max 1)
+    (up-modify-goal rim-shot-damage c:* 2)
+    (up-modify-goal rim-worker-hp c:- 1)
+    (up-modify-goal rim-worker-hp g:z/ rim-shot-damage)
+    (up-modify-goal rim-worker-hp c:+ 1)
+    (up-modify-goal rim-volley-cap g:= rim-worker-min)
+    (up-modify-goal rim-volley-cap c:min 3)
+    (up-modify-goal rim-volley-cap g:max rim-worker-hp)
+    (up-modify-goal rim-volley-cap c:min 6)
+    (up-get-point position-object rim-volley-start-x)
+    (up-set-target-point rim-volley-start-x)
+    (up-remove-objects search-local 44 > 8)
+    (up-get-search-state rim-local)
+    (up-set-target-point rim-volley-x)
+)
+
+(defrule
+    (goal rim-volley-step 6)
+    (up-compare-goal rim-local > 0)
+    (or (up-compare-goal rim-worker-min < 7) (up-compare-goal rim-local >= 3))
+    (up-set-target-object search-local c: 0)
+    (up-get-object-data 44 rim-volley-dist)
+    (or (up-compare-goal rim-volley-id > 0)
+        (or (up-compare-goal rim-volley-dist <= 24) (up-compare-goal rim-local >= 4)))
+=>
+    (up-get-point position-object rim-volley-start-x)
+    (up-set-target-point rim-volley-x)
+    (set-strategic-number sn-focus-player-number 1)
+    (set-goal rim-volley-point 0)
+    (set-goal rim-volley-stride 50)
+    (set-goal rim-volley-step 8)
+)
+
+(defrule
+    (goal rim-volley-step 8)
+    (up-compare-goal rim-volley-dist > 24)
+=>
+    (set-goal rim-volley-stride 25)
+    (up-modify-goal rim-volley-cap c:max 4)
+    (up-modify-goal rim-volley-cap c:min 5)
+)
+
+; Check the worker and the route against every hostile seat. Sample the
+; quarter points too for a distant sortie. Exhausting the budget vetoes it.
+(defrule
+    (goal rim-volley-step 8)
+    (player-valid focus-player)
+    (player-in-game focus-player)
+    (stance-toward focus-player enemy)
+=>
+    (up-reset-search 0 0 1 1)
+    (up-filter-distance c: -1 c: 20)
+    (up-filter-include 4 -1 -1 -1)
+    (up-find-remote c: -1 c: 32)
+    (up-reset-search 0 0 1 0)
+    (up-filter-include 6 -1 -1 -1)
+    (up-find-remote c: -1 c: 8)
+    (up-filter-include -1 -1 -1 -1)
+    (up-find-remote c: castle c: 8)
+    (up-find-remote c: 952 c: 16)
+    (up-find-remote c: town-center c: 8)
+    (up-find-remote c: 1665 c: 4)
+    (up-find-remote c: 1806 c: 4)
+    (up-reset-search 0 0 1 0)
+    (up-filter-status c: 2 c: 1)
+    (up-find-status-remote c: castle c: 8)
+    (up-find-status-remote c: 952 c: 16)
+    (up-find-status-remote c: town-center c: 8)
+    (up-find-status-remote c: 1665 c: 4)
+    (up-find-status-remote c: 1806 c: 4)
+    (up-filter-status c: 2 c: 0)
+    (up-remove-objects search-remote 17 > 0)
+    (up-remove-objects search-remote 19 != 2)
+    (up-remove-objects search-remote 10 <= 0)
+    (up-clean-search search-remote -1 0)
+    (up-get-search-state rim-local)
+    (set-goal rim-volley-index 0)
+    (set-goal rim-volley-step 9)
+)
+
+(defrule
+    (goal rim-volley-step 9)
+    (up-compare-goal rim-volley-index g:< rim-remote)
+    (up-set-target-object search-remote g: rim-volley-index)
+    (up-modify-goal rim-volley-budget c:- 1)
+    (up-get-object-data 12 rim-volley-range)
+    (up-modify-goal rim-volley-range c:+ 2)
+    (up-modify-goal rim-volley-range c:max 9)
+    (or (up-object-data 44 g:<= rim-volley-range) (up-compare-goal rim-volley-budget <= 0))
+=>
+    (set-goal rim-volley-step 15)
+)
+
+(defrule
+    (goal rim-volley-step 9)
+    (up-modify-goal rim-volley-index c:+ 1)
+    (up-compare-goal rim-volley-index g:< rim-remote)
+=>
+    (up-jump-rule -2)
+)
+
+(defrule
+    (goal rim-volley-step 9)
+=>
+    (set-goal rim-volley-step 8)
+)
+
+(defrule
+    (goal rim-volley-step 8)
+    (up-compare-sn sn-focus-player-number < 8)
+=>
+    (up-modify-sn sn-focus-player-number c:+ 1)
+    (up-jump-rule -5)
+)
+
+(defrule
+    (goal rim-volley-step 8)
+=>
+    (up-modify-goal rim-volley-point g:+ rim-volley-stride)
+    (up-copy-point rim-volley-mid-x rim-volley-start-x)
+    (up-lerp-percent rim-volley-mid-x rim-volley-x g: rim-volley-point)
+)
+
+(defrule
+    (goal rim-volley-step 8)
+    (up-compare-goal rim-volley-point < 100)
+    (or (up-point-distance rim-volley-mid-x rim-volley-x <= 4)
+        (up-point-explored rim-volley-mid-x != 0))
+=>
+    (up-set-target-point rim-volley-mid-x)
+    (set-strategic-number sn-focus-player-number 1)
+    (up-jump-rule -7)
+)
+
+(defrule
+    (goal rim-volley-step 8)
+    (goal rim-volley-point 100)
+=>
+    (up-reset-search 0 0 1 1)
+    (up-modify-sn sn-focus-player-number g:= rim-volley-owner)
+    (set-goal rim-volley-step 10)
+)
+
+(defrule
+    (goal rim-volley-step 10)
+    (up-add-object-by-id search-remote g: rim-volley-target)
+    (up-set-target-object search-remote c: 0)
+    (up-object-data 20 g:== rim-volley-owner)
+    (up-object-data 2 == 904)
+    (up-object-data 17 == 0)
+    (up-object-data 10 > 0)
+    (up-point-explored rim-volley-x == 15)
+=>
+    (set-goal rim-volley-step 11)
+    (up-remove-objects search-local -1 g:>= rim-volley-cap)
+    ; Preserve the previous roster remotely while committing just the survivors.
+    (up-reset-search 0 0 1 1)
+    (up-set-group search-remote c: rim-riders)
+    (up-create-group 0 0 c: rim-riders)
+    (up-modify-group-flag 1 c: rim-riders)
+    (up-remove-objects search-remote 20 != my-player-number)
+    (up-remove-objects search-remote 73 != -2)
+    (up-remove-objects search-remote 17 > 0)
+    (up-remove-objects search-remote 10 <= 0)
+    (up-reset-search 1 1 0 0)
+    (up-get-search-state rim-local)
+    (up-modify-goal rim-dropped g:= rim-remote)
+    (up-remove-objects search-remote 23 g:!= rim-volley-id)
+    (up-get-search-state rim-local)
+    (up-jump-direct c: 6116)
+)
+
+(defrule
+    (goal rim-volley-step 11)
+    (up-compare-goal rim-volley-id g:== rim-volley-target)
+=>
+    (up-set-group search-local c: rim-riders)
+    (up-remove-objects search-local 20 != my-player-number)
+    (up-remove-objects search-local 73 != rim-riders)
+    (up-remove-objects search-local 49 != 1)
+    (up-remove-objects search-local 23 g:== rim-volley-id)
+    (up-get-search-state rim-local)
+)
+
+(defrule
+    (goal rim-volley-step 11)
+    (up-compare-goal rim-dropped > 0)
+=>
+    (up-log-data 0 "RI:P%d:VILTRIM" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:VICTIM=%d" g: rim-volley-target)
+    (up-log-data 0 "RI:DROPPED=%d" g: rim-dropped)
+)
+
+(defrule
+    (goal rim-volley-step 11)
+    (up-compare-goal rim-volley-id g:!= rim-volley-target)
+=>
+    (up-set-group search-local c: rim-riders)
+    (up-remove-objects search-local 20 != my-player-number)
+    (up-remove-objects search-local 73 != rim-riders)
+    (up-get-search-state rim-local)
+    (up-modify-goal rim-volley-id g:= rim-volley-target)
+    (up-log-data 0 "RI:P%d:VILFOCUS" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:TARGET=%d" g: rim-volley-owner)
+    (up-log-data 0 "RI:VICTIM=%d" g: rim-volley-id)
+    (up-log-data 0 "RI:GROUP=%d" g: rim-local)
+    (up-log-data 0 "RI:SOURCE=%d" g: rim-worker-min)
+)
+
+(defrule
+    (goal rim-volley-step 11)
+    (up-compare-goal rim-local > 0)
+    (up-set-target-object search-remote c: 0)
+    (up-object-data 0 g:== rim-volley-id)
+    (up-object-data 20 g:== rim-volley-owner)
+=>
+    (up-target-objects 1 action-default -1 stance-defensive)
+)
+
+; The original worker disappeared. Reuse the same squad for a new safe
+; target without a stop/move pair in between or another 50-second wait.
+(defrule
+    (or (goal rim-volley-step 2) (and (up-compare-goal rim-worker-min >= 7) (goal rim-volley-step 3)))
+    (up-compare-goal rim-volley-id > 0)
+    (up-compare-goal rim-volley-total > 0)
+    (goal rim-reselect 0)
+=>
+    (set-goal rim-reselect 1)
+    (set-goal rim-volley-turn 0)
+    (set-goal rim-volley-tries 0)
+    (set-goal rim-volley-step 1)
+    (up-jump-direct c: 6066)
+)
+
+; A covered or recently hidden worker must not starve the next visible one.
+(defrule
+    (or (goal rim-volley-id -1) (goal rim-reselect 1))
+    (up-compare-goal rim-volley-step >= 3)
+    (not (goal rim-volley-step 11))
+    (up-compare-goal rim-volley-tries < 3)
+    (up-compare-goal rim-volley-budget > 0)
+    (up-compare-goal rim-volley-tries g:< rim-volley-total)
+=>
+    (set-goal rim-volley-step 1)
+    (up-jump-direct c: 6066)
+)
+
+; Keep only the stopped squad reserved through the other selectors.
+; 9979 releases its tags after the local defense search in this pulse.
+(defrule
+    (up-compare-goal rim-volley-id > 0)
+    (not (goal rim-volley-step 11))
+=>
+    (up-full-reset-search)
+    (up-set-group search-local c: rim-riders)
+    (up-remove-objects search-local 20 != my-player-number)
+    (up-remove-objects search-local 73 g:!= rim-volley-tag)
+    (up-create-group 0 0 c: rim-riders)
+    (up-modify-group-flag 1 c: rim-riders)
+    (up-remove-objects search-local 17 > 0)
+    (up-remove-objects search-local 10 <= 0)
+    (up-get-search-state rim-local)
+    (up-log-data 0 "RI:P%d:VILSTOP" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:VICTIM=%d" g: rim-volley-id)
+    (up-log-data 0 "RI:STAGE=%d" g: rim-volley-step)
+    (set-goal rim-volley-id -1)
+    (set-goal rim-volley-turn 0)
+    (set-goal rim-volley-step 12)
+)
+
+(defrule
+    (goal rim-volley-step 12)
+    (goal rim-move 0)
+    (up-compare-goal rim-local > 0)
+=>
+    (up-target-point rim-volley-x action-stop -1 -1)
+)
+
+(defrule
+    (true)
+=>
+    (up-full-reset-search)
+    (up-jump-direct c: 7842)
+)
+
+; 6098: called from 9967 during the escort scan. Riders enter at 6101.
+; A completed tower or castle need not be on the active object list.
+(defrule
+    (goal rim-charge 5)
+    (goal rim-remote 0)
+=>
+    (up-reset-search 0 0 1 1)
+    (up-filter-status c: 2 c: 1)
+    (up-find-status-remote c: castle c: 1)
+    (up-find-status-remote c: 952 c: 1)
+    (up-find-status-remote c: town-center c: 1)
+    (up-find-status-remote c: 1665 c: 1)
+    (up-find-status-remote c: 1806 c: 1)
+    (up-filter-status c: 2 c: 0)
+    (up-remove-objects search-remote 10 <= 0)
+    (up-get-search-state rim-local)
+)
+
+(defrule
+    (goal rim-charge 5)
+    (or (up-compare-goal rim-remote > 0) (up-compare-goal rim-pikes >= 3))
+    (up-timer-status rim-hold-log-timer != timer-running)
+=>
+    (enable-timer rim-hold-log-timer 23)
+    (up-log-data 0 "RI:P%d:CHARGESCREEN" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:TYPE=%d" g: rim-shooter-type)
+    (up-log-data 0 "RI:FORT=%d" g: rim-remote)
+    (up-log-data 0 "RI:PIKES=%d" g: rim-pikes)
+)
+
+(defrule
+    (goal rim-charge 5)
+=>
+    (up-jump-direct c: 9968)
+)
+
+; A slower rider can make contact now or stand across an actual move,
+; not pursue the shooter's last destination. Recheck on every pulse.
+(defrule
+    (up-compare-goal rim-route-index > 0)
+    (up-modify-goal rim-route-index c:- 1)
+    (up-set-target-object search-local g: rim-route-index)
+    (up-get-object-data 44 rim-route-limit)
+    (up-get-object-data 8 rim-route-x)
+    (up-get-object-data 9 rim-route-y)
+    (up-object-data 13 g:< rim-foe-speed)
+    (up-compare-goal rim-route-limit > 3)
+    (not (and (goal rim-foe-action 610)
+              (and (and (up-compare-goal rim-run-x >= 0) (up-compare-goal rim-run-y >= 0))
+                   (and (up-point-distance rim-aim-x rim-run-x >= 3)
+                        (up-point-distance rim-route-x rim-cutoff-x <= 2)))))
+=>
+    (up-remove-objects search-local -1 g:== rim-route-index)
+    (up-get-search-state rim-local)
+    (up-modify-goal rim-outpaced c:+ 1)
+    (set-goal rim-route-limit 0)
+)
+
+(defrule
+    (up-compare-goal rim-route-limit > 1)
+    (up-modify-goal rim-route-limit c:+ 5)
+    (or (up-path-distance rim-aim-x 1 g:> rim-route-limit)
+        (and (up-object-data 13 g:< rim-foe-speed) (up-path-distance rim-aim-x 1 > 5)))
+=>
+    (up-remove-objects search-local -1 g:== rim-route-index)
+    (up-get-search-state rim-local)
+    (up-modify-goal rim-route-blocked c:+ 1)
+)
+
+(defrule
+    (up-compare-goal rim-route-index > 0)
+=>
+    (up-jump-rule -3)
+)
+
+; Retry the same screened target once, without the flank's reduced threshold.
+(defrule
+    (goal rim-quarry -1)
+    (goal rim-flank-limit 5)
+    (up-compare-goal rim-local g:< rim-strike-need)
+    (up-compare-goal rim-opposition g:<= rim-charge-cap)
+=>
+    (up-full-reset-search)
+    (up-set-target-point rim-aim-x)
+    (set-goal rim-wing-count 0)
+    (set-goal rim-flank-limit 1000)
+    (set-goal rim-charge-min 2)
+    (set-goal rim-charge-max 32767)
+    (set-goal rim-charge 5)
+    (up-jump-direct c: 9969)
+)
+
+(defrule
+    (true)
+=>
+    (up-clean-search search-local 27 2)
+    (up-remove-objects search-local -1 g:>= rim-charge-cap)
+    (up-clean-search search-local 44 1)
+    ; Count the scout line once: on-site scouts plus the remaining gap
+    ; is the ceiling for the total, including troops in transit or queued.
+    (up-create-group 0 0 c: 0)
+    (up-set-group search-remote c: 0)
+    (up-reset-group c: 0)
+    (up-remove-objects search-remote 81 != 448)
+    (up-get-search-state rim-local)
+    (up-reset-search 0 0 1 1)
+    (up-modify-goal rim-counter-speed g:= rim-foe-speed)
+    (up-modify-goal rim-shortage g:= rim-strike-need)
+    (up-modify-goal rim-shortage g:- rim-local)
+    (up-modify-goal rim-counter-size g:= rim-shortage)
+    (up-modify-goal rim-counter-size g:+ rim-remote)
+    (up-modify-goal rim-counter-size c:max 0)
+    (up-modify-goal rim-counter-until g:= rim-time)
+    (up-modify-goal rim-counter-until c:+ 45)
+    (up-jump-direct c: 9972)
+)
+
+; The three literal writers jump over the battery callbacks to 6114.
+(defrule
+    (up-compare-goal rim-batch-start > 0)
+=>
+    (up-modify-goal rim-strength g:+ rim-batch-start)
+    (up-modify-goal rim-next-group c:+ 1)
+    (up-jump-direct c: 9937)
+)
+
+(defrule
+    (true)
+=>
+    (up-log-data 0 "RI:P%d:WALLFAIL" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:BATCH=%d" g: rim-next-group)
+    (up-log-data 0 "RI:FILTERED=%d" g: rim-local)
+    (up-log-data 0 "RI:SAVED=%d" g: rim-slot)
+    (up-jump-direct c: 9938)
+)
+
+; Stop only released members still chasing the previous worker.
+(defrule
+    (up-compare-goal rim-remote > 0)
+    (up-modify-goal rim-remote c:- 1)
+    (up-set-target-object search-remote g: rim-remote)
+=>
+    (up-get-object-data 0 rim-drop-id)
+    (up-add-object-by-id search-local g: rim-drop-id)
+    (up-jump-rule -1)
+)
+
+(defrule
+    (up-compare-goal rim-dropped > 0)
+    (up-set-target-object search-local c: 0)
+=>
+    (up-target-point rim-volley-x action-stop -1 -1)
+)
+
+(defrule
+    (true)
+=>
+    (up-full-reset-search)
+    (up-add-object-by-id search-remote g: rim-volley-target)
+    (up-jump-direct c: 6089)
+)

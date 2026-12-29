@@ -4,11 +4,12 @@ from math import dist
 
 
 def obj(point, *types, player=1, cmd=4, hp=60, base=0, cooldown=0, reach=0, action=-1, gather=-1,
-        speed=100, pierce=0, min_range=0):
+        speed=100, pierce=0, min_range=0, attack=0):
     return {"point": point, "types": types, "player": player, "cmd": cmd,
             "object-data-hitpoints": hp, "object-data-range": reach,
-            5: action, 6: -1, 7: -1, 13: speed, 16: 0, 19: 2, 23: -1, 27: pierce, 32: 0, 35: 0, 49: 0,
-            54: 2000, 55: cooldown, 62: min_range,
+            3: 80 if cmd in (2, 10) else 70, 5: action, 6: -1, 7: -1, 13: speed, 16: 0, 19: 2,
+            21: 0, 23: -1, 24: -1, 26: 0, 27: pierce, 28: attack, 32: 0, 35: 0, 49: 0,
+            50: -1, 51: -1, 54: 2000, 55: cooldown, 60: -1, 61: 0, 62: min_range,
             71: gather, 72: -1, 73: 0, 81: base, 82: base, 90: 350}
 
 
@@ -53,16 +54,24 @@ class Searches:
         self.near, self.far, self.command, self.action = -1, -1, -1, -1
         self.status, self.inactive = 2, False
 
+    @staticmethod
+    def point_keys(key):
+        if key.startswith("array"):
+            array, index = key.rsplit("_", 1)
+            return key, f"{array}_{int(index) + 1}"
+        if key.endswith(("_F", "_S")):
+            return key, key[:-1] + ("W" if key.endswith("_F") else "G")
+        if key.endswith("x"):
+            return key, key[:-1] + "y"
+        return key + "_x", key + "_y"
+
     def point(self, key):
-        if not key.endswith("x"):
-            return self.ai.state[key + "_x"], self.ai.state[key + "_y"]
-        return self.ai.state[key], self.ai.state[key[:-1] + "y"]
+        x, y = self.point_keys(key)
+        return self.ai.state[x], self.ai.state[y]
 
     def store(self, key, point):
-        if not key.endswith("x"):
-            self.ai.state[key + "_x"], self.ai.state[key + "_y"] = point
-            return
-        self.ai.state[key], self.ai.state[key[:-1] + "y"] = point
+        x, y = self.point_keys(key)
+        self.ai.state[x], self.ai.state[y] = point
 
     def arg(self, kind, value):
         return self.ai.value(value) if kind == "c:" else self.ai.state[value]
@@ -88,7 +97,7 @@ class Searches:
             return item["player"]
         if name == 44:
             return round(dist(item["point"], self.center))
-        if name in (45, 80):
+        if name in (45, 46, 80):
             return round(dist(item["point"], self.center) * 100)
         if name in (17, "object-data-garrisoned"):
             return item.get("garrisoned", 0)
@@ -129,6 +138,9 @@ class Searches:
         ai, facts = self.ai, self.ai.facts
         if op == "up-full-reset-search":
             self.reset()
+        elif op == "up-reset-filters":
+            self.near, self.far, self.command, self.action = -1, -1, -1, -1
+            self.status, self.inactive = 2, False
         elif op == "up-reset-search":
             for source, flag in zip(self.lists, (a[1], a[3])):
                 if ai.value(flag):
@@ -223,7 +235,8 @@ class Searches:
             size = 40 if a[1] == "0" else ai.state[a[1]]
             self.groups[self.arg(*a[2:])] = self.lists["search-local"][start:start+size]
         elif op == "up-get-group-size":
-            ai.state[a[2]] = len(self.groups.get(self.arg(*a[:2]), []))
+            group = self.arg(*a[:2])
+            ai.state[a[2]] = facts.get("reported-group-size", {}).get(group, len(self.groups.get(group, [])))
         elif op == "up-set-group":
             group = self.groups.get(self.arg(*a[1:]), [])
             live = {id(o) for o in facts.get("objects", [])}
@@ -237,6 +250,13 @@ class Searches:
         elif op == "up-reset-group":
             self.groups.pop(self.arg(*a), None)
         elif op in ("up-target-point", "up-target-objects"):
+            if op == "up-target-objects" and a[0] == "0":
+                targets = self.lists["search-remote"]
+                for index, enemy in enumerate(targets):
+                    group = self.lists["search-local"][index::len(targets)]
+                    if group:
+                        self.orders.append((ai.value(a[1]), enemy["point"], group))
+                return False
             target = self.target["point"] if op == "up-target-objects" else (
                 self.center if a[0] == "0" else self.point(a[0]))
             self.orders.append((ai.value(a[1]), target, self.lists["search-local"].copy()))

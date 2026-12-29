@@ -1,0 +1,384 @@
+; 1976-1986 replace four host searches. 9922 and 9943 enter the two
+; independent callbacks below; the host must always resume at 2007.
+(defconst rim-sweep 1283)
+(defconst rim-sweep-kind 1284)
+(defconst rim-sweep-range 1285)
+(defconst rim-ram-stage 1286)
+(defconst rim-ram-unit 1287)
+(defconst rim-ram-food 1288)
+(defconst rim-ram-wood 1289)
+(defconst rim-ram-stone 1290)
+(defconst rim-ram-gold 1291)
+(defconst rim-ram-priority 1292)
+(defconst rim-yard-x 1293)
+(defconst rim-yard-y 1294)
+(defconst rim-ram-join 1295)
+(defconst rim-arch-end 1296)
+(defconst rim-escort-x 1297)
+(defconst rim-escort-y 1298)
+(defconst rim-yard-zone 1299)
+(defconst rim-breach 718)
+(defconst rim-foe 720)
+(defconst rim-wall-x 721)
+(defconst rim-wall-y 722)
+(defconst rim-guns -235)
+(defconst rim-traction 1942)
+(defconst rim-mounted-treb 1923)
+(defconst rim-close 834)
+(defconst rim-fort 833)
+(defconst rim-gun-x 892)
+(defconst rim-gun-y 893)
+(defconst rim-target 908)
+(defconst rim-prior 910)
+(defconst rim-wall-neighbors 1500)
+(defconst rim-blocked-until 1501)
+
+; The allied focus shared in SN 413 can itself be a gate.
+(defrule
+    (up-compare-goal var121 == 1)
+=>
+    (up-remove-objects search-remote 2 == 927)
+    (up-remove-objects search-remote 2 == 939)
+    (up-get-search-state vec41)
+    (up-jump-direct c: 2007)
+)
+
+(defrule
+    (nand (and (up-compare-flag boolvar123 c:== 268435456) (up-compare-sn 413 == -1))
+          (and (up-compare-goal vec41_S == 0) (or (goal var121 0) (goal var121 4))))
+=>
+    (up-jump-direct c: 2007)
+)
+
+; Keep the original order: damaged gate, damaged wall, then any gate
+; for a large melee group or a mangonel. All three scan the same seats.
+(defrule
+    (true)
+=>
+    (set-goal rim-sweep 0)
+    (set-goal rim-sweep-kind 939)
+    (set-goal rim-sweep-range 10)
+)
+
+(defrule
+    (true)
+=>
+    (up-filter-distance c: -1 g: rim-sweep-range)
+    (set-strategic-number sn-focus-player-number 0)
+)
+
+(defrule
+    (up-modify-sn sn-focus-player-number c:+ 1)
+    (player-valid focus-player)
+    (player-in-game focus-player)
+    (stance-toward focus-player enemy)
+=>
+    (up-find-remote g: rim-sweep-kind c: 40)
+)
+
+(defrule
+    (up-compare-sn sn-focus-player-number < 8)
+=>
+    (up-jump-rule -2)
+)
+
+(defrule
+    (up-compare-goal rim-sweep < 2)
+=>
+    (up-remove-objects search-remote 10 > 600)
+)
+
+(defrule
+    (true)
+=>
+    (up-clean-search search-remote 46 1)
+    (up-clean-search search-remote 10 1)
+    (up-remove-objects search-remote -1 >= 1)
+    (up-get-search-state vec41)
+)
+
+(defrule
+    (goal vec41_S 0)
+    (goal rim-sweep 0)
+=>
+    (set-goal rim-sweep 1)
+    (set-goal rim-sweep-kind 927)
+    (set-goal rim-sweep-range 8)
+    (up-jump-rule -6)
+)
+
+(defrule
+    (goal vec41_S 0)
+    (goal rim-sweep 1)
+    (or (up-compare-goal var104 >= 8) (goal var121 4))
+=>
+    (set-goal rim-sweep 2)
+    (set-goal rim-sweep-kind 939)
+    (set-goal rim-sweep-range 9)
+    (up-jump-rule -7)
+)
+
+(defrule
+    (true)
+=>
+    (up-jump-direct c: 2007)
+)
+
+; 1987-2001: procurement does not change the state of a wave in progress.
+; A queued ram is not a combatant, but already covers this purchase.
+(defrule
+    (goal rim-close 1)
+    (or (current-age >= castle-age) (or (up-research-status c: ri-castle-age == research-pending)
+        (and (building-type-count-total archery-range >= 2) (unit-type-count villager >= 22))))
+    (unit-type-count-total battering-ram-line == 0)
+    (unit-type-count-total armored-elephant-line == 0)
+    (up-pending-objects c: battering-ram-line == 0)
+    (up-pending-objects c: armored-elephant-line == 0)
+    (unit-type-count-total rim-guns == 0)
+    (unit-type-count-total trebuchet-set == 0)
+    (unit-type-count-total rim-traction == 0)
+    (unit-type-count-total rim-mounted-treb == 0)
+=>
+    (set-goal rim-ram-stage 1)
+    (set-goal rim-ram-unit 1258)
+)
+
+(defrule
+    (goal rim-ram-stage 1)
+    (or (or (civ-selected bengalis) (civ-selected dravidians))
+        (or (civ-selected gurjaras) (civ-selected hindustanis)))
+=>
+    (set-goal rim-ram-unit 1744)
+)
+
+; Budget with the base unit ID: the line may not be available until
+; Castle Age. Do not reserve the ram's gold before committing the age-up.
+(defrule
+    (goal rim-ram-stage 1)
+    (unit-type-count villager >= 22)
+    (or (current-age == feudal-age) (and (current-age == castle-age) (current-age-time < 360)))
+=>
+    (set-goal rim-ram-priority 1)
+    (up-setup-cost-data 1 rim-ram-food)
+)
+
+(defrule
+    (goal rim-ram-priority 1)
+    (or (current-age >= castle-age) (up-research-status c: ri-castle-age == research-pending))
+=>
+    (up-add-object-cost g: rim-ram-unit c: 1)
+)
+
+(defrule
+    (goal rim-ram-priority 1)
+    (building-type-count-total siege-workshop == 0)
+    (up-pending-objects c: siege-workshop == 0)
+    (not (up-pending-placement c: siege-workshop))
+=>
+    (up-add-object-cost c: siege-workshop c: 1)
+)
+
+(defrule
+    (goal rim-ram-stage 1)
+    (current-age >= castle-age)
+    (or (goal rim-save-wood 0) (building-type-count-total town-center >= 2))
+    (up-timer-status rim-siege-timer != timer-running)
+=>
+    (set-goal rim-ram-stage 2)
+)
+
+; Prefer our side of the approach, not the enemy town. A normal
+; workshop is the fallback if the anchor or the builder route is unsafe.
+(defrule
+    (goal rim-ram-stage 2)
+    (or (soldier-count >= 4) (building-type-count-total archery-range >= 2))
+    (building-type-count-total siege-workshop == 0)
+    (up-pending-objects c: siege-workshop == 0)
+    (not (up-pending-placement c: siege-workshop))
+    (can-build siege-workshop)
+=>
+    (up-copy-point rim-yard-x rim-home-x)
+    (up-lerp-tiles rim-yard-x rim-wall-x c: 14)
+    (up-bound-point rim-yard-x rim-yard-x)
+    (up-full-reset-search)
+    (up-set-target-point rim-yard-x)
+    (up-filter-distance c: -1 c: 18)
+    (up-find-local c: villager-class c: 24)
+    (up-remove-objects search-local 17 > 0)
+    (up-remove-objects search-local 35 > 0)
+    (up-clean-search search-local 44 1)
+    (up-get-search-state rim-local)
+    (set-goal rim-ram-stage 3)
+)
+
+(defrule
+    (goal rim-ram-stage 3)
+    (up-compare-goal rim-local > 0)
+    (up-point-distance rim-yard-x rim-wall-x >= 18)
+    (up-point-explored rim-yard-x == 15)
+    (up-set-target-object search-local c: 0)
+    (up-path-distance rim-yard-x 1 <= 22)
+=>
+    (set-strategic-number sn-focus-player-number 1)
+    (set-goal rim-remote 0)
+    (set-goal rim-ram-stage 4)
+)
+
+(defrule
+    (goal rim-ram-stage 4)
+    (player-valid focus-player)
+    (player-in-game focus-player)
+    (stance-toward focus-player enemy)
+=>
+    (up-full-reset-search)
+    (up-set-target-point rim-yard-x)
+    (up-filter-distance c: -1 c: 14)
+    (up-find-remote c: castle c: 1)
+    (up-find-remote c: town-center c: 1)
+    (up-find-remote c: 952 c: 1)
+    (up-find-remote c: 1665 c: 1)
+    (up-find-remote c: 1806 c: 1)
+    (up-filter-status c: 2 c: 1)
+    (up-find-status-remote c: castle c: 1)
+    (up-find-status-remote c: town-center c: 1)
+    (up-find-status-remote c: 952 c: 1)
+    (up-find-status-remote c: 1665 c: 1)
+    (up-find-status-remote c: 1806 c: 1)
+    (up-reset-search 0 0 1 0)
+    (up-filter-include 4 -1 -1 -1)
+    (up-find-remote c: -1 c: 1)
+    (up-get-search-state rim-local)
+)
+
+(defrule
+    (goal rim-ram-stage 4)
+    (goal rim-remote 0)
+    (up-compare-sn sn-focus-player-number < 8)
+=>
+    (up-modify-sn sn-focus-player-number c:+ 1)
+    (up-jump-rule -2)
+)
+
+(defrule
+    (goal rim-ram-stage 4)
+    (goal rim-remote 0)
+=>
+    (up-set-target-point rim-yard-x)
+    (up-modify-goal rim-yard-zone s:= sn-placement-zone-size)
+    (set-strategic-number sn-placement-zone-size 4)
+    (up-build place-point 0 c: siege-workshop)
+    (up-modify-sn sn-placement-zone-size g:= rim-yard-zone)
+    (set-goal rim-ram-stage 5)
+    (enable-timer rim-siege-timer 10)
+    (up-log-data 0 "RI:P%d:RAMSHOP" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:X=%d" g: rim-yard-x)
+    (up-log-data 0 "RI:Y=%d" g: rim-yard-y)
+)
+
+; The original roster remains fixed. Only a free convoy slot can take an
+; idle reinforcement; never overwrite a gun, melee or escort group.
+(defrule
+    (goal rim-breach 12)
+    (goal rim-close 1)
+    (up-compare-goal rim-next-group <= rim-road-group)
+    (or (unit-type-count battering-ram-line > 0) (unit-type-count armored-elephant-line > 0))
+=>
+    (up-full-reset-search)
+    (up-set-target-point rim-wall-x)
+    (up-filter-distance c: -1 g: rim-radius)
+    (up-find-local c: battering-ram-line c: 8)
+    (up-find-local c: armored-elephant-line c: 8)
+    (up-remove-objects search-local 73 >= 7)
+    (up-remove-objects search-local 17 > 0)
+    (up-remove-objects search-local 49 != 1)
+    (up-remove-objects search-local 10 <= 0)
+    (up-clean-search search-local 44 1)
+    (up-remove-objects search-local -1 >= 1)
+    (up-get-search-state rim-local)
+    (set-goal rim-ram-join 1)
+)
+
+(defrule
+    (goal rim-ram-join 1)
+    (up-compare-goal rim-local > 0)
+    (up-set-target-object search-local c: 0)
+    (up-path-distance rim-wall-x 0 g:<= rim-radius)
+=>
+    (up-get-object-data 0 rim-slot)
+    (up-create-group 0 0 c: rim-road-group)
+    (up-modify-group-flag 1 c: rim-road-group)
+    (set-goal rim-arch-end rim-road-group)
+    (set-goal rim-next-group 15)
+    (up-log-data 0 "RI:P%d:RAMJOIN" g: rim-seat)
+    (up-log-data 0 "RI:SEC=%d" g: rim-time)
+    (up-log-data 0 "RI:UNIT=%d" g: rim-slot)
+    (up-log-data 0 "RI:WALLID=%d" g: rim-wall-id)
+)
+
+; Keep the separate long-range battery path, including against a
+; fortification when a ram is already present. Never restart a live wave.
+(defrule
+    (not (goal rim-breach 12))
+    (current-age >= castle-age)
+    (up-compare-goal rim-ram-stage < 3)
+    (goal rim-save-wood 0)
+    (up-timer-status rim-siege-timer != timer-running)
+    (unit-type-count-total rim-guns == 0)
+    (unit-type-count-total trebuchet-set == 0)
+    (unit-type-count-total rim-traction == 0)
+    (unit-type-count-total rim-mounted-treb == 0)
+    (or (up-compare-goal rim-fort > 0) (and (unit-type-count-total battering-ram-line == 0)
+        (and (unit-type-count-total armored-elephant-line == 0) (and (up-pending-objects c: battering-ram-line == 0)
+        (up-pending-objects c: armored-elephant-line == 0)))))
+=>
+    (set-goal rim-breach 9)
+)
+
+(defrule
+    (true)
+=>
+    (up-modify-sn sn-focus-player-number g:= rim-foe)
+    (up-jump-direct c: 4850)
+)
+
+; 2002-2006: on initial contact or loss of a defender, take cover once.
+; A repositioning order must not count as a shot or keep a wave alive.
+(defrule
+    (up-compare-goal rim-target > 0)
+    (up-compare-goal rim-target g:!= rim-wall-id)
+=>
+    (up-jump-direct c: 9944)
+)
+
+(defrule
+    (or (goal rim-local 0) (and (goal rim-wave 1) (goal rim-prior -1)))
+=>
+    (up-jump-direct c: 9946)
+)
+
+(defrule
+    (true)
+=>
+    (up-copy-point rim-escort-x rim-wall-x)
+    (up-lerp-tiles rim-escort-x rim-home-x c: 7)
+    (up-bound-point rim-escort-x rim-escort-x)
+)
+
+(defrule
+    (up-point-distance rim-escort-x rim-wall-x >= 5)
+    (up-point-explored rim-escort-x == 15)
+    (or (goal rim-fort 0) (up-point-distance rim-escort-x rim-gun-x >= 13))
+    (up-set-target-object search-local c: 0)
+    (up-path-distance rim-escort-x 1 <= 65)
+=>
+    (up-target-point rim-escort-x action-move formation-stagger stance-stand-ground)
+    (up-jump-direct c: 9946)
+)
+
+(defrule
+    (true)
+=>
+    (up-target-point 0 action-stop formation-stagger stance-stand-ground)
+    (up-jump-direct c: 9946)
+)
